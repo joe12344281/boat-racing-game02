@@ -296,13 +296,12 @@ export class Speedboat {
     // Smooth throttle response
     this.throttle += (activeThrottle - this.throttle) * Math.min(1, dt * 6.5);
 
-    // Boost energy management
-    if (wantsBoost && this.boostEnergy > 0.04) {
+    // Boost energy management (skill-based refill only — no passive regeneration)
+    if (wantsBoost && this.boostEnergy > 0.005) {
       this.isBoosting = true;
       this.boostEnergy = Math.max(0, this.boostEnergy - dt * 0.32);
     } else {
       this.isBoosting = false;
-      this.boostEnergy = Math.min(1, this.boostEnergy + dt * 0.14);
     }
 
     // Forward & right basis vectors in XZ plane
@@ -458,6 +457,10 @@ export class Speedboat {
       heading: this.heading,
       position: this.position,
     };
+  }
+
+  public addBoostEnergy(amount: number): void {
+    this.boostEnergy = THREE.MathUtils.clamp(this.boostEnergy + amount, 0, 1);
   }
 
   public getForwardVector(target = new THREE.Vector3()): THREE.Vector3 {

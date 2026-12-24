@@ -5,7 +5,7 @@ import { WaterEffects } from './Effects';
 import { Environment } from './Environment';
 import { HUD } from './HUD';
 import { Speedboat } from './Speedboat';
-import { BoatInput, CameraMode, GamePhase, RaceSnapshot } from './types';
+import { BoatInput, CameraMode, Difficulty, GamePhase, RaceSnapshot } from './types';
 import { OceanWater } from './Water';
 
 export class Game {
@@ -38,6 +38,13 @@ export class Game {
   private currentLapSplits: number[] = [];
   private referenceLapSplits: number[] | null = null;
   private lastTelemetry: ReturnType<Speedboat['update']> | null = null;
+
+  // Skill-based nitro reward trackers & cooldowns
+  private carveTimer = 0;
+  private carveCooldown = 0;
+  private airborneTimer = 0;
+  private wasAirborne = false;
+  private waveJumpCooldown = 0;
 
   private readonly camCurrentPos = new THREE.Vector3();
   private readonly camCurrentLook = new THREE.Vector3();
@@ -87,6 +94,7 @@ export class Game {
       onTogglePause: () => this.togglePause(),
       onToggleCamera: () => this.cycleCamera(),
       onToggleMute: () => this.audio.toggleMute(),
+      onSelectDifficulty: (difficulty: Difficulty) => this.course.setDifficulty(difficulty),
     });
 
     this.resetBoatToStart();
@@ -106,6 +114,11 @@ export class Game {
     this.splitDelta = null;
     this.currentLapSplits = [];
     this.referenceLapSplits = null;
+    this.carveTimer = 0;
+    this.carveCooldown = 0;
+    this.airborneTimer = 0;
+    this.wasAirborne = false;
+    this.waveJumpCooldown = 0;
 
     // Snap camera immediately behind boat so there's no sweeping jump
     const fwd = this.boat.getForwardVector(this.tempVecA);
@@ -287,6 +300,7 @@ export class Game {
         totalLaps: this.course.totalLaps,
         checkpoint: this.course.passedCountThisLap,
         totalCheckpoints: this.course.checkpoints.length,
+        nextGateDistance: this.course.getDistanceToNextGate(telemetry.position),
         positionRank: this.course.getPlayerRank(telemetry.position),
         totalRacers: this.course.getTotalRacers(),
         raceTime: this.raceTime,
@@ -364,8 +378,48 @@ export class Game {
       this.phase === 'racing'
     );
 
+    // Skill-based nitro rewards: tight high-speed turns & wave jumps
+    if (this.phase === 'racing') {
+      this.carveCooldown = Math.max(0, this.carveCooldown - dt);
+      this.waveJumpCooldown = Math.max(0, this.waveJumpCooldown - dt);
+
+      // 1. Tight turn at high speed (carve drift)
+      if (!telemetry.isAirborne && telemetry.speedMs >= 24 && Math.abs(telemetry.turnRate) >= 1.3) {
+        this.carveTimer += dt;
+        if (this.carveTimer >= 0.7 && this.carveCooldown <= 0) {
+          this.boat.addBoostEnergy(0.1);
+          this.hud.showNitroToast('CARVE DRIFT +10% NITRO');
+          this.carveTimer = 0;
+          this.carveCooldown = 3.5;
+        }
+      } else {
+        this.carveTimer = Math.max(0, this.carveTimer - dt * 1.6);
+      }
+
+      // 2. Wave jump (catching air off waves and landing)
+      if (telemetry.isAirborne && telemetry.speedMs >= 16) {
+        this.airborneTimer += dt;
+      } else if (this.wasAirborne && !telemetry.isAirborne) {
+        if (this.airborneTimer >= 0.2 && this.waveJumpCooldown <= 0) {
+          this.boat.addBoostEnergy(0.12);
+          this.hud.showNitroToast('WAVE JUMP +12% NITRO');
+          this.waveJumpCooldown = 2.5;
+        }
+        this.airborneTimer = 0;
+      } else if (!telemetry.isAirborne) {
+        this.airborneTimer = 0;
+      }
+      this.wasAirborne = telemetry.isAirborne;
+    }
+
     if (progress.checkpointPassed) {
       const lapElapsed = this.raceTime - this.lapStartTime;
+
+      // 3. Clean gate pass nitro reward
+      if (progress.cleanGatePass && !progress.raceFinished) {
+        this.boat.addBoostEnergy(0.15);
+        this.hud.showNitroToast('CLEAN GATE +15% NITRO');
+      }
 
       if (progress.raceFinished) {
         const lapDur = lapElapsed;
@@ -424,6 +478,7 @@ export class Game {
       totalLaps: this.course.totalLaps,
       checkpoint: this.course.passedCountThisLap,
       totalCheckpoints: this.course.checkpoints.length,
+      nextGateDistance: this.course.getDistanceToNextGate(telemetry.position),
       positionRank: this.course.getPlayerRank(telemetry.position),
       totalRacers: this.course.getTotalRacers(),
       raceTime: this.raceTime,

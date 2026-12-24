@@ -4,6 +4,8 @@ export type GamePhase = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 
 export type CameraMode = 'chase' | 'close' | 'overhead';
 
+export type Difficulty = 'normal' | 'hard';
+
 export interface BoatInput {
   throttle: number; // -1 to 1
   steer: number; // -1 (left) to 1 (right)
@@ -47,6 +49,7 @@ export interface RaceSnapshot {
   totalLaps: number;
   checkpoint: number;
   totalCheckpoints: number;
+  nextGateDistance: number;
   positionRank: number;
   totalRacers: number;
   raceTime: number;

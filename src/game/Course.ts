@@ -1,7 +1,14 @@
 import * as THREE from 'three';
-import { CheckpointGate, MinimapRacer } from './types';
+import { CheckpointGate, Difficulty, MinimapRacer } from './types';
 import { createSpeedboatMesh } from './Speedboat';
 import { OceanWater } from './Water';
+
+const DIFFICULTY_RIVAL_SPEEDS: Record<Difficulty, [number, number]> = {
+  normal: [48, 44],
+  hard: [58, 54],
+};
+
+const CURVE_SAMPLE_COUNT = 360;
 
 interface RivalBoat {
   mesh: THREE.Group;
@@ -24,6 +31,8 @@ export class RaceCourse {
   private readonly guideArrow: THREE.Group;
   private readonly rivals: RivalBoat[] = [];
   private readonly courseLength: number;
+  private readonly curveSamples: THREE.Vector3[] = [];
+  private difficulty: Difficulty = 'normal';
 
   // Player race progress
   public currentLap = 1;
@@ -46,6 +55,11 @@ export class RaceCourse {
 
     this.curve = new THREE.CatmullRomCurve3(waypoints, true, 'catmullrom', 0.5);
     this.courseLength = this.curve.getLength();
+
+    // Precompute uniform arc-length samples along the closed loop for accurate curve projection
+    for (let i = 0; i < CURVE_SAMPLE_COUNT; i++) {
+      this.curveSamples.push(this.curve.getPointAt(i / CURVE_SAMPLE_COUNT));
+    }
 
     // Build 12 checkpoint gates evenly spaced along the loop (gate 0 is Start/Finish)
     const numGates = 12;
@@ -101,14 +115,15 @@ export class RaceCourse {
     this.startPosition.copy(startGate.center).addScaledVector(startGate.tangent, -14);
     this.startHeading = Math.atan2(-startGate.tangent.x, -startGate.tangent.z);
 
-    // 3D Floating Next-Checkpoint Arrow indicator above the boat
+    // 3D Floating Next-Checkpoint Chevron indicator above the boat
     this.guideArrow = this.createGuideArrow();
     scene.add(this.guideArrow);
 
     // Spawn 2 AI rival speedboats on the starting grid
+    const defaultSpeeds = DIFFICULTY_RIVAL_SPEEDS[this.difficulty];
     const rivalConfigs = [
-      { primary: 0x0ea5e9, accent: 0x38bdf8, speed: 34.5, laneOffset: -7.5, color: '#38bdf8' },
-      { primary: 0x10b981, accent: 0xfde047, speed: 31.8, laneOffset: 7.5, color: '#34d399' },
+      { primary: 0x0ea5e9, accent: 0x38bdf8, speed: defaultSpeeds[0], laneOffset: -7.5, color: '#38bdf8' },
+      { primary: 0x10b981, accent: 0xfde047, speed: defaultSpeeds[1], laneOffset: 7.5, color: '#34d399' },
     ];
 
     for (const cfg of rivalConfigs) {
@@ -127,6 +142,18 @@ export class RaceCourse {
     }
 
     this.reset();
+  }
+
+  public setDifficulty(difficulty: Difficulty): void {
+    this.difficulty = difficulty;
+    const speeds = DIFFICULTY_RIVAL_SPEEDS[difficulty];
+    this.rivals.forEach((rival, idx) => {
+      rival.baseSpeed = speeds[idx] ?? speeds[speeds.length - 1];
+    });
+  }
+
+  public getDifficulty(): Difficulty {
+    return this.difficulty;
   }
 
   private createBuoy(colorHex: number, isStart: boolean): THREE.Group {
@@ -190,20 +217,52 @@ export class RaceCourse {
 
   private createGuideArrow(): THREE.Group {
     const group = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.65,
-      roughness: 0.25,
-    });
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.6, 8), mat);
-    cone.rotation.x = -Math.PI / 2;
-    cone.position.z = -0.8;
-    group.add(cone);
 
-    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.22, 1.2), mat);
-    stem.position.z = 0.4;
-    group.add(stem);
+    // Flat, wide V-shaped blue chevron pointing along -Z
+    const chevronShape = new THREE.Shape();
+    chevronShape.moveTo(0, 1.05);       // sharp forward tip
+    chevronShape.lineTo(1.38, -0.58);   // right outer wing
+    chevronShape.lineTo(0.95, -0.88);   // right inner notch
+    chevronShape.lineTo(0, 0.22);       // inner V apex
+    chevronShape.lineTo(-0.95, -0.88);  // left inner notch
+    chevronShape.lineTo(-1.38, -0.58);  // left outer wing
+    chevronShape.closePath();
+
+    const chevronGeo = new THREE.ExtrudeGeometry(chevronShape, {
+      depth: 0.14,
+      bevelEnabled: true,
+      bevelThickness: 0.03,
+      bevelSize: 0.03,
+      bevelSegments: 1,
+    });
+    chevronGeo.rotateX(-Math.PI / 2);
+    chevronGeo.translate(0, -0.07, 0);
+
+    const chevronMat = new THREE.MeshStandardMaterial({
+      color: 0x00e5ff,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.72,
+      roughness: 0.22,
+      metalness: 0.12,
+    });
+    const chevronMesh = new THREE.Mesh(chevronGeo, chevronMat);
+
+    // High-contrast dark backing plate slightly below for crisp edge readability over sky/foam
+    const backingMat = new THREE.MeshBasicMaterial({
+      color: 0x0f172a,
+      transparent: true,
+      opacity: 0.75,
+    });
+    const backingMesh = new THREE.Mesh(chevronGeo, backingMat);
+    backingMesh.scale.set(1.07, 0.85, 1.07);
+    backingMesh.position.set(0, -0.09, 0.03);
+
+    // Tilt slightly toward the chase camera so the flat V-chevron reads unmistakably from behind
+    const tiltPivot = new THREE.Group();
+    tiltPivot.rotation.x = 0.34;
+    tiltPivot.add(backingMesh);
+    tiltPivot.add(chevronMesh);
+    group.add(tiltPivot);
 
     return group;
   }
@@ -227,7 +286,7 @@ export class RaceCourse {
     water: OceanWater,
     playerPos: THREE.Vector3,
     isRacing: boolean
-  ): { checkpointPassed: boolean; lapCompleted: boolean; raceFinished: boolean } {
+  ): { checkpointPassed: boolean; cleanGatePass: boolean; lapCompleted: boolean; raceFinished: boolean } {
     // Animate bobbing buoys and active checkpoint beacon
     for (let i = 0; i < this.checkpoints.length; i++) {
       const gate = this.checkpoints[i];
@@ -244,11 +303,11 @@ export class RaceCourse {
       }
     }
 
-    // Update 3D guidance arrow above player boat pointing to the next gate
+    // Update 3D guidance chevron above player boat pointing to the next gate
     const targetGate = this.checkpoints[this.nextCheckpointIndex];
     this.guideArrow.visible = isRacing;
     if (isRacing) {
-      this.guideArrow.position.set(playerPos.x, playerPos.y + 4.4, playerPos.z);
+      this.guideArrow.position.set(playerPos.x, playerPos.y + 4.35 + Math.sin(time * 4.0) * 0.1, playerPos.z);
       const dx = targetGate.center.x - playerPos.x;
       const dz = targetGate.center.z - playerPos.z;
       this.guideArrow.rotation.y = Math.atan2(-dx, -dz);
@@ -290,17 +349,20 @@ export class RaceCourse {
 
     // Check player checkpoint gate crossing
     let checkpointPassed = false;
+    let cleanGatePass = false;
     let lapCompleted = false;
     let raceFinished = false;
 
     if (isRacing) {
-      const distToGate = Math.hypot(
-        playerPos.x - targetGate.center.x,
-        playerPos.z - targetGate.center.z
-      );
+      const dx = playerPos.x - targetGate.center.x;
+      const dz = playerPos.z - targetGate.center.z;
+      const distToGate = Math.hypot(dx, dz);
 
       if (distToGate < targetGate.width * 0.65) {
         checkpointPassed = true;
+        // Clean pass if passing inside the red/green buoy corridor
+        const lateralOffset = Math.abs(dx * targetGate.right.x + dz * targetGate.right.z);
+        cleanGatePass = lateralOffset <= targetGate.width * 0.48;
         this.passedCountThisLap++;
 
         if (this.nextCheckpointIndex === 0) {
@@ -319,7 +381,7 @@ export class RaceCourse {
       }
     }
 
-    return { checkpointPassed, lapCompleted, raceFinished };
+    return { checkpointPassed, cleanGatePass, lapCompleted, raceFinished };
   }
 
   private updateBeaconHighlights(): void {
@@ -337,16 +399,81 @@ export class RaceCourse {
     }
   }
 
+  public getDistanceToNextGate(playerPos: THREE.Vector3): number {
+    const targetGate = this.checkpoints[this.nextCheckpointIndex];
+    return Math.hypot(targetGate.center.x - playerPos.x, targetGate.center.z - playerPos.z);
+  }
+
+  /**
+   * Projects an XZ world position onto the closed course curve around `hintT`,
+   * returning a continuous arc-length parameter u in [0, 1).
+   */
+  private projectPositionToCurveT(pos: THREE.Vector3, hintT: number): number {
+    const n = this.curveSamples.length;
+    const centerIdx = Math.floor((((hintT % 1) + 1) % 1) * n);
+    // Search +/- 75 samples (~21% of track in each direction) around the current gate segment
+    const halfWindow = 75;
+
+    let bestDistSq = Infinity;
+    let bestU = ((hintT % 1) + 1) % 1;
+
+    for (let offset = -halfWindow; offset <= halfWindow; offset++) {
+      const idxA = ((centerIdx + offset) % n + n) % n;
+      const idxB = (idxA + 1) % n;
+      const a = this.curveSamples[idxA];
+      const b = this.curveSamples[idxB];
+
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const abLenSq = abx * abx + abz * abz;
+      const apx = pos.x - a.x;
+      const apz = pos.z - a.z;
+      const alpha = abLenSq > 1e-6 ? THREE.MathUtils.clamp((apx * abx + apz * abz) / abLenSq, 0, 1) : 0;
+
+      const cx = a.x + abx * alpha;
+      const cz = a.z + abz * alpha;
+      const dx = pos.x - cx;
+      const dz = pos.z - cz;
+      const distSq = dx * dx + dz * dz;
+
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        bestU = ((idxA + alpha) / n) % 1;
+      }
+    }
+
+    return bestU;
+  }
+
+  /**
+   * Returns total race distance along the course curve in meters (0 at start line,
+   * negative on the starting grid behind the start line, increasing continuously across laps).
+   */
+  public getPlayerCourseProgress(playerPos: THREE.Vector3): number {
+    const numGates = this.checkpoints.length;
+    const baseLap = this.currentLap - 1;
+    const expectedU = (this.passedCountThisLap + 0.25) / numGates;
+    const u = this.projectPositionToCurveT(playerPos, expectedU);
+    const unwrappedLaps = Math.round(baseLap + expectedU - u) + u;
+    return unwrappedLaps * this.courseLength;
+  }
+
+  /**
+   * Returns a rival's total race distance along the course curve in meters,
+   * measured identically to getPlayerCourseProgress.
+   */
+  public getRivalCourseProgress(rivalIndex: number): number {
+    const r = this.rivals[rivalIndex];
+    if (!r) return 0;
+    return (r.lapsCompleted + r.t) * this.courseLength;
+  }
+
   public getPlayerRank(playerPos: THREE.Vector3): number {
-    const nextGate = this.checkpoints[this.nextCheckpointIndex];
-    const distToNext = Math.hypot(playerPos.x - nextGate.center.x, playerPos.z - nextGate.center.z);
-    const gateFraction = Math.max(0, 1 - distToNext / 140);
-    const playerProgress =
-      (this.currentLap - 1) * this.checkpoints.length + this.passedCountThisLap + gateFraction;
+    const playerProgress = this.getPlayerCourseProgress(playerPos);
 
     let rank = 1;
-    for (const r of this.rivals) {
-      const rivalProgress = r.lapsCompleted * this.checkpoints.length + r.t * this.checkpoints.length;
+    for (let i = 0; i < this.rivals.length; i++) {
+      const rivalProgress = this.getRivalCourseProgress(i);
       if (rivalProgress > playerProgress) {
         rank++;
       }

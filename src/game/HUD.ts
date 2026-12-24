@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BoatTelemetry, CheckpointGate, MinimapRacer, RaceSnapshot } from './types';
+import { BoatTelemetry, CheckpointGate, Difficulty, MinimapRacer, RaceSnapshot } from './types';
 
 const SPEED_ARC_LENGTH = Math.PI * 72; // Semi-circle path M 18 90 A 72 72 0 0 1 162 90
 const MINIMAP_LOGICAL_SIZE = 124;
@@ -32,6 +32,7 @@ export interface HUDCallbacks {
   onTogglePause: () => void;
   onToggleCamera: () => void;
   onToggleMute: () => boolean;
+  onSelectDifficulty: (difficulty: Difficulty) => void;
 }
 
 interface MinimapBounds {
@@ -48,13 +49,19 @@ export class HUD {
   private readonly countdownOverlay: HTMLElement;
   private readonly countdownText: HTMLElement;
   private readonly checkpointBanner: HTMLElement;
+  private readonly nitroToast: HTMLElement;
 
   private readonly posEl: HTMLElement;
   private readonly totalRacersEl: HTMLElement;
   private readonly lapEl: HTMLElement;
+  private readonly gatesEl: HTMLElement;
+  private readonly nextGateDistEl: HTMLElement;
   private readonly timeEl: HTMLElement;
   private readonly splitDeltaEl: HTMLElement;
   private readonly bestLapEl: HTMLElement;
+
+  private readonly diffNormalBtn: HTMLButtonElement;
+  private readonly diffHardBtn: HTMLButtonElement;
 
   private readonly speedEl: HTMLElement;
   private readonly speedArcEl: SVGPathElement;
@@ -83,6 +90,7 @@ export class HUD {
   private minimapBounds: MinimapBounds | null = null;
 
   private bannerTimeout: number | null = null;
+  private nitroToastTimeout: number | null = null;
   private lastCountdownShown = '';
   private displayedArcRatio = 0;
 
@@ -94,13 +102,19 @@ export class HUD {
     this.countdownOverlay = document.getElementById('countdown-overlay')!;
     this.countdownText = document.getElementById('countdown-text')!;
     this.checkpointBanner = document.getElementById('checkpoint-banner')!;
+    this.nitroToast = document.getElementById('nitro-toast')!;
 
     this.posEl = document.getElementById('hud-position')!;
     this.totalRacersEl = document.getElementById('hud-total-racers')!;
     this.lapEl = document.getElementById('hud-lap')!;
+    this.gatesEl = document.getElementById('hud-gates')!;
+    this.nextGateDistEl = document.getElementById('hud-next-gate-dist')!;
     this.timeEl = document.getElementById('hud-time')!;
     this.splitDeltaEl = document.getElementById('hud-split-delta')!;
     this.bestLapEl = document.getElementById('hud-best-lap')!;
+
+    this.diffNormalBtn = document.getElementById('btn-diff-normal') as HTMLButtonElement;
+    this.diffHardBtn = document.getElementById('btn-diff-hard') as HTMLButtonElement;
 
     this.speedEl = document.getElementById('hud-speed')!;
     this.speedArcEl = document.getElementById('hud-speed-arc') as unknown as SVGPathElement;
@@ -154,6 +168,17 @@ export class HUD {
     };
     this.muteBtn.addEventListener('click', handleMuteToggle);
     this.pauseMuteBtn.addEventListener('click', handleMuteToggle);
+
+    const selectDifficulty = (difficulty: Difficulty) => {
+      const isHard = difficulty === 'hard';
+      this.diffNormalBtn.classList.toggle('is-active', !isHard);
+      this.diffNormalBtn.setAttribute('aria-pressed', String(!isHard));
+      this.diffHardBtn.classList.toggle('is-active', isHard);
+      this.diffHardBtn.setAttribute('aria-pressed', String(isHard));
+      callbacks.onSelectDifficulty(difficulty);
+    };
+    this.diffNormalBtn.addEventListener('click', () => selectDifficulty('normal'));
+    this.diffHardBtn.addEventListener('click', () => selectDifficulty('hard'));
   }
 
   public setMuteState(muted: boolean): void {
@@ -173,6 +198,21 @@ export class HUD {
       this.checkpointBanner.classList.add('hidden');
       this.bannerTimeout = null;
     }, 1150);
+  }
+
+  public showNitroToast(text: string): void {
+    this.nitroToast.textContent = text;
+    this.nitroToast.classList.remove('hidden');
+    this.nitroToast.style.animation = 'none';
+    void this.nitroToast.offsetWidth;
+    this.nitroToast.style.animation = '';
+    if (this.nitroToastTimeout !== null) {
+      window.clearTimeout(this.nitroToastTimeout);
+    }
+    this.nitroToastTimeout = window.setTimeout(() => {
+      this.nitroToast.classList.add('hidden');
+      this.nitroToastTimeout = null;
+    }, 1400);
   }
 
   public update(
@@ -218,6 +258,8 @@ export class HUD {
     this.posEl.textContent = ordinalLower(race.positionRank);
     this.totalRacersEl.textContent = `/ ${race.totalRacers}`;
     this.lapEl.innerHTML = `${race.lap}<span class="lap-total"> / ${race.totalLaps}</span>`;
+    this.gatesEl.textContent = `${race.checkpoint} / ${race.totalCheckpoints}`;
+    this.nextGateDistEl.textContent = `${Math.round(race.nextGateDistance)}m`;
     this.timeEl.textContent = formatTime(race.raceTime);
     this.bestLapEl.textContent = race.bestLapTime !== null ? formatTime(race.bestLapTime) : '--:--.--';
 

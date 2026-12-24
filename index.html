@@ -45,6 +45,17 @@
               <span class="split-pill split-ahead mono" id="hud-split-delta">+0.00s</span>
             </div>
 
+            <div class="telemetry-gate-row mono">
+              <div class="telemetry-meta-item">
+                <span class="best-label">GATES</span>
+                <span class="gate-value" id="hud-gates">0 / 12</span>
+              </div>
+              <div class="telemetry-meta-item">
+                <span class="best-label">NEXT</span>
+                <span class="next-gate-value" id="hud-next-gate-dist">110m</span>
+              </div>
+            </div>
+
             <div class="telemetry-best-row mono">
               <span class="best-label">BEST</span>
               <span class="best-value" id="hud-best-lap">--:--.--</span>
@@ -89,6 +100,9 @@
 
         <!-- Subtle Checkpoint / Lap Toast -->
         <div id="checkpoint-banner" class="checkpoint-banner hidden">GATE 1 / 12</div>
+
+        <!-- Skill-based Nitro Reward Toast -->
+        <div id="nitro-toast" class="nitro-toast hidden">CLEAN GATE +15% NITRO</div>
 
         <!-- Bottom Row: Controls Bar (left) + Speedometer Cluster (right) -->
         <div class="hud-bottom">
@@ -271,6 +285,31 @@
             <p class="how-to-play-text">
               Follow the blue arrow. Pass between the red and green buoys. Clear all 12 gates each lap. Finish 3 laps ahead of 2 rivals.
             </p>
+            <p class="how-to-play-text how-to-play-nitro">
+              Earn nitro from clean gate passes, tight high-speed turns, and wave jumps.
+            </p>
+          </div>
+
+          <div class="difficulty-selector" role="group" aria-label="Rival difficulty">
+            <span class="mono-label label-muted">RIVAL DIFFICULTY</span>
+            <div class="difficulty-toggle">
+              <button
+                id="btn-diff-normal"
+                class="diff-btn is-active mono"
+                type="button"
+                aria-pressed="true"
+              >
+                Normal
+              </button>
+              <button
+                id="btn-diff-hard"
+                class="diff-btn mono"
+                type="button"
+                aria-pressed="false"
+              >
+                Hard
+              </button>
+            </div>
           </div>
 
           <button id="btn-start" class="primary-btn" type="button">START RACE</button>
