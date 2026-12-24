@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BoatInput, BoatTelemetry, IslandCollider } from './types';
+import { ARENA_BOUNDARY_RADIUS, BoatInput, BoatTelemetry, IslandCollider } from './types';
 import { OceanWater } from './Water';
 
 export interface SpeedboatVisuals {
@@ -373,6 +373,17 @@ export class Speedboat {
           this.velocity.multiplyScalar(0.75);
         }
       }
+    }
+
+    // Soft inward pushback beyond the 450 m arena boundary
+    const radialDist = Math.hypot(this.position.x, this.position.z);
+    if (radialDist > ARENA_BOUNDARY_RADIUS) {
+      const nx = this.position.x / radialDist;
+      const nz = this.position.z / radialDist;
+      const excess = radialDist - ARENA_BOUNDARY_RADIUS;
+      const pushback = Math.min(excess * 1.8 + 12, 48) * dt;
+      this.velocity.x -= nx * pushback;
+      this.velocity.z -= nz * pushback;
     }
 
     // 4-point wave buoyancy sampling (bow, stern, port, starboard)
