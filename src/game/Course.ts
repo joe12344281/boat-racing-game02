@@ -118,7 +118,7 @@ export class RaceCourse {
         mesh: visuals.root,
         propellers: visuals.propellers,
         t: 0.992,
-        lapsCompleted: 0,
+        lapsCompleted: -1,
         baseSpeed: cfg.speed,
         laneOffset: cfg.laneOffset,
         color: cfg.color,
@@ -213,10 +213,10 @@ export class RaceCourse {
     this.nextCheckpointIndex = 1;
     this.passedCountThisLap = 0;
 
-    // Reset AI rivals onto starting grid
+    // Reset AI rivals onto starting grid (just behind start line so first crossing wraps to lap 0)
     this.rivals.forEach((rival, idx) => {
       rival.t = 0.992 - idx * 0.004;
-      rival.lapsCompleted = 0;
+      rival.lapsCompleted = -1;
     });
     this.updateBeaconHighlights();
   }
