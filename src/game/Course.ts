@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { headingFromDirectionXZ, setRightPerpendicularXZ } from './headingMath';
 import { CheckpointGate, Difficulty, MinimapRacer } from './types';
 import { createSpeedboatMesh } from './Speedboat';
 import { OceanWater } from './Water';
@@ -32,6 +33,7 @@ export class RaceCourse {
   private readonly rivals: RivalBoat[] = [];
   private readonly courseLength: number;
   private readonly curveSamples: THREE.Vector3[] = [];
+  private readonly rivalRightVec = new THREE.Vector3();
   private difficulty: Difficulty = 'normal';
 
   // Player race progress
@@ -69,7 +71,7 @@ export class RaceCourse {
       const t = i / numGates;
       const center = this.curve.getPointAt(t);
       const tangent = this.curve.getTangentAt(t).normalize();
-      const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+      const right = setRightPerpendicularXZ(tangent, new THREE.Vector3());
 
       const leftBasePos = center.clone().addScaledVector(right, -gateWidth * 0.5);
       const rightBasePos = center.clone().addScaledVector(right, gateWidth * 0.5);
@@ -113,7 +115,7 @@ export class RaceCourse {
     // Position player just behind the start line facing gate 1
     const startGate = this.checkpoints[0];
     this.startPosition.copy(startGate.center).addScaledVector(startGate.tangent, -14);
-    this.startHeading = Math.atan2(-startGate.tangent.x, -startGate.tangent.z);
+    this.startHeading = headingFromDirectionXZ(startGate.tangent.x, startGate.tangent.z);
 
     // 3D Floating Next-Checkpoint Chevron indicator above the boat
     this.guideArrow = this.createGuideArrow();
@@ -186,7 +188,7 @@ export class RaceCourse {
   private buildStartArch(scene: THREE.Scene, gate: CheckpointGate): void {
     const arch = new THREE.Group();
     arch.position.copy(gate.center);
-    const angle = Math.atan2(-gate.tangent.x, -gate.tangent.z);
+    const angle = headingFromDirectionXZ(gate.tangent.x, gate.tangent.z);
     arch.rotation.y = angle;
 
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.5 });
@@ -310,7 +312,7 @@ export class RaceCourse {
       this.guideArrow.position.set(playerPos.x, playerPos.y + 4.35 + Math.sin(time * 4.0) * 0.1, playerPos.z);
       const dx = targetGate.center.x - playerPos.x;
       const dz = targetGate.center.z - playerPos.z;
-      this.guideArrow.rotation.y = Math.atan2(-dx, -dz);
+      this.guideArrow.rotation.y = headingFromDirectionXZ(dx, dz);
     }
 
     // Update AI rivals
@@ -328,12 +330,12 @@ export class RaceCourse {
 
       const pt = this.curve.getPointAt(r.t);
       const tan = this.curve.getTangentAt(r.t).normalize();
-      const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+      const right = setRightPerpendicularXZ(tan, this.rivalRightVec);
 
       const x = pt.x + right.x * r.laneOffset;
       const z = pt.z + right.z * r.laneOffset;
       const y = water.getWaveHeight(x, z, time) + 0.25;
-      r.heading = Math.atan2(-tan.x, -tan.z);
+      r.heading = headingFromDirectionXZ(tan.x, tan.z);
 
       r.mesh.position.set(x, y, z);
       r.mesh.rotation.set(

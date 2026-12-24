@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { setForwardFromHeading, setHeadingBasis, setRightFromHeading } from './headingMath';
 import { BoatInput, BoatTelemetry, IslandCollider } from './types';
 import { OceanWater } from './Water';
 
@@ -305,8 +306,7 @@ export class Speedboat {
     }
 
     // Forward & right basis vectors in XZ plane
-    this.forwardVec.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
-    this.rightVec.set(Math.cos(this.heading), 0, -Math.sin(this.heading));
+    setHeadingBasis(this.heading, this.forwardVec, this.rightVec);
 
     // Decompose horizontal velocity into forward and lateral components
     const forwardSpeed = this.velocity.dot(this.forwardVec);
@@ -320,8 +320,7 @@ export class Speedboat {
     this.heading += this.angularVelocity * dt;
 
     // Recompute basis after heading step
-    this.forwardVec.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
-    this.rightVec.set(Math.cos(this.heading), 0, -Math.sin(this.heading));
+    setHeadingBasis(this.heading, this.forwardVec, this.rightVec);
 
     // Thrust & hydrodynamic drag (reduced thrust slightly when airborne off wave crests)
     const waterContact = this.isAirborne ? 0.35 : 1.0;
@@ -464,11 +463,11 @@ export class Speedboat {
   }
 
   public getForwardVector(target = new THREE.Vector3()): THREE.Vector3 {
-    return target.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
+    return setForwardFromHeading(this.heading, target);
   }
 
   public getRightVector(target = new THREE.Vector3()): THREE.Vector3 {
-    return target.set(Math.cos(this.heading), 0, -Math.sin(this.heading));
+    return setRightFromHeading(this.heading, target);
   }
 
   private syncTransform(): void {
