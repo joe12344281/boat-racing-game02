@@ -76,7 +76,8 @@ export class Game {
     this.water = new OceanWater(
       this.environment.sunDirection,
       this.environment.fogColor,
-      this.environment.fogDensity
+      this.environment.fogNear,
+      this.environment.fogFar
     );
     this.scene.add(this.water.mesh);
 
@@ -101,7 +102,28 @@ export class Game {
     this.bindEvents();
 
     this.lastFrameMs = performance.now();
+    (window as Window & { __HYDRO_VELOCE_STATS__?: () => ReturnType<Game['getRenderStats']> }).__HYDRO_VELOCE_STATS__ =
+      () => this.getRenderStats();
     requestAnimationFrame(this.loop);
+  }
+
+  public getRenderStats(): {
+    oceanVertices: number;
+    oceanTriangles: number;
+    renderTriangles: number;
+    fogNear: number;
+    fogFar: number;
+  } {
+    const geom = this.water.mesh.geometry;
+    const posAttr = geom.getAttribute('position');
+    const idxAttr = geom.getIndex();
+    return {
+      oceanVertices: posAttr ? posAttr.count : 0,
+      oceanTriangles: idxAttr ? idxAttr.count / 3 : posAttr ? posAttr.count / 3 : 0,
+      renderTriangles: this.renderer.info.render.triangles,
+      fogNear: this.environment.fogNear,
+      fogFar: this.environment.fogFar,
+    };
   }
 
   private resetBoatToStart(): void {

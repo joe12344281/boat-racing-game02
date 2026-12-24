@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FOG_FAR, FOG_NEAR, OCEAN_CELL_SIZE, OCEAN_MARGIN } from './config';
 
 interface WaveComponent {
   dx: number;
@@ -81,7 +82,8 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform vec3 uSunDir;
   uniform vec3 uFogColor;
-  uniform float uFogDensity;
+  uniform float uFogNear;
+  uniform float uFogFar;
 
   varying vec3 vWorldPos;
   varying vec3 vNormal;
@@ -134,25 +136,96 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     float foamMask = smoothstep(0.74, 0.98, vCrest + foamNoise * 0.16) * (0.45 + 0.55 * rippleFade);
     color = mix(color, vec3(0.92, 0.97, 1.0), foamMask * 0.52);
 
-    // Exponential squared atmospheric fog matching scene horizon
-    float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
-    color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
+    // Linear atmospheric fog matching scene horizon
+    float fogFactor = smoothstep(uFogNear, uFogFar, dist);
+    color = mix(color, uFogColor, fogFactor);
 
     gl_FragColor = vec4(color, 1.0);
   }
 `;
+
+export function createCircularOceanGeometry(
+  radius: number,
+  cellSize: number = OCEAN_CELL_SIZE
+): THREE.BufferGeometry {
+  const diameter = radius * 2;
+  const segments = Math.max(1, Math.round(diameter / cellSize));
+  const plane = new THREE.PlaneGeometry(diameter, diameter, segments, segments);
+  const srcPositions = plane.getAttribute('position');
+  const srcIndex = plane.getIndex();
+
+  if (!srcIndex) {
+    plane.rotateX(-Math.PI / 2);
+    return plane;
+  }
+
+  const radiusSq = radius * radius;
+  const keptTriangles: number[] = [];
+  const vertexRemap = new Int32Array(srcPositions.count).fill(-1);
+  let compactedVertexCount = 0;
+
+  for (let i = 0; i < srcIndex.count; i += 3) {
+    const a = srcIndex.getX(i);
+    const b = srcIndex.getX(i + 1);
+    const c = srcIndex.getX(i + 2);
+
+    const ax = srcPositions.getX(a);
+    const ay = srcPositions.getY(a);
+    const bx = srcPositions.getX(b);
+    const by = srcPositions.getY(b);
+    const cx = srcPositions.getX(c);
+    const cy = srcPositions.getY(c);
+
+    if (
+      ax * ax + ay * ay <= radiusSq ||
+      bx * bx + by * by <= radiusSq ||
+      cx * cx + cy * cy <= radiusSq
+    ) {
+      if (vertexRemap[a] === -1) vertexRemap[a] = compactedVertexCount++;
+      if (vertexRemap[b] === -1) vertexRemap[b] = compactedVertexCount++;
+      if (vertexRemap[c] === -1) vertexRemap[c] = compactedVertexCount++;
+      keptTriangles.push(vertexRemap[a], vertexRemap[b], vertexRemap[c]);
+    }
+  }
+
+  const compactedPositions = new Float32Array(compactedVertexCount * 3);
+  for (let oldIdx = 0; oldIdx < srcPositions.count; oldIdx++) {
+    const newIdx = vertexRemap[oldIdx];
+    if (newIdx === -1) continue;
+    compactedPositions[newIdx * 3] = srcPositions.getX(oldIdx);
+    compactedPositions[newIdx * 3 + 1] = srcPositions.getY(oldIdx);
+    compactedPositions[newIdx * 3 + 2] = srcPositions.getZ(oldIdx);
+  }
+
+  plane.dispose();
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(compactedPositions, 3));
+  const indexArray =
+    compactedVertexCount <= 65535
+      ? new Uint16Array(keptTriangles)
+      : new Uint32Array(keptTriangles);
+  geometry.setIndex(new THREE.BufferAttribute(indexArray, 1));
+  geometry.rotateX(-Math.PI / 2);
+  geometry.computeBoundingSphere();
+
+  return geometry;
+}
 
 export class OceanWater {
   public readonly mesh: THREE.Mesh;
   private readonly material: THREE.ShaderMaterial;
   private readonly gridSnap = 12;
 
-  constructor(sunDirection: THREE.Vector3, fogColor: THREE.Color, fogDensity: number) {
-    // High-resolution local ocean sheet that snaps with the boat for an infinite sea
-    const size = 1400;
-    const segments = 160;
-    const geometry = new THREE.PlaneGeometry(size, size, segments, segments);
-    geometry.rotateX(-Math.PI / 2);
+  constructor(
+    sunDirection: THREE.Vector3,
+    fogColor: THREE.Color,
+    fogNear: number = FOG_NEAR,
+    fogFar: number = FOG_FAR
+  ) {
+    // Circular local ocean sheet bounded by fogFar + margin, preserving wave grid spacing
+    const radius = fogFar + OCEAN_MARGIN;
+    const geometry = createCircularOceanGeometry(radius, OCEAN_CELL_SIZE);
 
     this.material = new THREE.ShaderMaterial({
       vertexShader: WATER_VERTEX_SHADER,
@@ -161,7 +234,8 @@ export class OceanWater {
         uTime: { value: 0 },
         uSunDir: { value: sunDirection.clone().normalize() },
         uFogColor: { value: fogColor.clone() },
-        uFogDensity: { value: fogDensity },
+        uFogNear: { value: fogNear },
+        uFogFar: { value: fogFar },
       },
     });
 
