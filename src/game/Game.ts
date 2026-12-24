@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { Announcer } from './Announcer';
 import { SoundEngine } from './Audio';
 import { RaceCourse } from './Course';
 import { WaterEffects } from './Effects';
 import { Environment } from './Environment';
-import { HUD } from './HUD';
+import { formatTime, HUD, ordinalLower } from './HUD';
 import { Speedboat } from './Speedboat';
 import { BoatInput, CameraMode, Difficulty, GamePhase, RaceSnapshot } from './types';
 import { OceanWater } from './Water';
@@ -20,6 +21,7 @@ export class Game {
   private readonly course: RaceCourse;
   private readonly audio: SoundEngine;
   private readonly hud: HUD;
+  private readonly announcer: Announcer;
   private readonly courseOutline: THREE.Vector3[];
 
   private phase: GamePhase = 'menu';
@@ -62,6 +64,10 @@ export class Game {
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.domElement.setAttribute('role', 'application');
+    this.renderer.domElement.setAttribute('aria-label', 'HydroVeloce 3D speedboat racing canvas');
+    this.renderer.domElement.textContent =
+      'Interactive 3D speedboat racing course. Use W/S or Up/Down to throttle, A/D or Left/Right to steer, Shift or Space for nitro boost, R to reset, C to switch camera, M to mute, and Escape or P to pause.';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -87,6 +93,7 @@ export class Game {
     this.course = new RaceCourse(this.scene);
     this.courseOutline = this.course.getCourseOutlinePoints();
     this.audio = new SoundEngine();
+    this.announcer = new Announcer();
 
     this.hud = new HUD({
       onStart: () => this.startCountdown(),
@@ -132,6 +139,7 @@ export class Game {
   public startCountdown(): void {
     this.audio.unlock();
     this.resetBoatToStart();
+    this.announcer.resetThrottle();
     this.phase = 'countdown';
     this.countdownTimer = 3.0;
     this.lastCountdownStep = 4;
@@ -143,8 +151,10 @@ export class Game {
       this.phase = 'paused';
       this.keys.clear();
       this.audio.updateEngine(0, 0, false, false);
+      this.announcer.announceStatus('Race paused', { bypassThrottle: true });
     } else if (this.phase === 'paused') {
       this.phase = this.pausedFromPhase;
+      this.announcer.announceStatus('Race resumed', { bypassThrottle: true });
     }
   }
 
@@ -153,6 +163,7 @@ export class Game {
     const idx = order.indexOf(this.cameraMode);
     this.cameraMode = order[(idx + 1) % order.length];
     this.hud.showBanner(`CAMERA: ${this.cameraMode.toUpperCase()}`);
+    this.announcer.announceStatus(`Camera: ${this.cameraMode}`);
   }
 
   private bindEvents(): void {
@@ -334,12 +345,14 @@ export class Game {
         if (step !== this.lastCountdownStep) {
           this.lastCountdownStep = step;
           this.audio.playBeep(false);
+          this.announcer.announceAssertive(String(step));
         }
       } else if (this.countdownTimer > -0.45) {
         countdownValue = 'GO!';
         if (this.lastCountdownStep !== 0) {
           this.lastCountdownStep = 0;
           this.audio.playBeep(true);
+          this.announcer.announceAssertive('GO!');
           this.phase = 'racing';
           this.lapStartTime = 0;
           this.hud.showBanner('GO! FULL THROTTLE!');
@@ -432,6 +445,11 @@ export class Game {
         }
         this.phase = 'finished';
         this.audio.playFinish();
+        const finishRank = this.course.getPlayerRank(telemetry.position);
+        this.announcer.announceStatus(
+          `Race finished! ${ordinalLower(finishRank)} place. Total time ${formatTime(this.raceTime)}`,
+          { bypassThrottle: true }
+        );
       } else if (progress.lapCompleted) {
         const lapDur = lapElapsed;
         this.lapStartTime = this.raceTime;
@@ -448,6 +466,10 @@ export class Game {
         this.currentLapSplits = [];
         this.audio.playCheckpoint();
         this.hud.showBanner(`LAP ${this.course.currentLap} / ${this.course.totalLaps}`);
+        this.announcer.announceStatus(
+          `Lap ${this.course.currentLap} of ${this.course.totalLaps}. Lap time ${formatTime(lapDur)}`,
+          { bypassThrottle: true }
+        );
       } else {
         const gateSlot = this.course.passedCountThisLap - 1;
         this.currentLapSplits[gateSlot] = lapElapsed;
@@ -456,6 +478,9 @@ export class Game {
         }
         this.audio.playCheckpoint();
         this.hud.showBanner(`GATE ${this.course.passedCountThisLap} / ${this.course.checkpoints.length}`);
+        this.announcer.announceStatus(
+          `Gate ${this.course.passedCountThisLap} of ${this.course.checkpoints.length}`
+        );
       }
     }
 
