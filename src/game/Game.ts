@@ -148,6 +148,8 @@ export class Game {
 
   public startCountdown(): void {
     this.audio.unlock();
+    this.keys.clear();
+    this.hud.clearTouchInput();
     this.resetBoatToStart();
     this.announcer.resetThrottle();
     this.phase = 'countdown';
@@ -160,6 +162,7 @@ export class Game {
       this.pausedFromPhase = this.phase;
       this.phase = 'paused';
       this.keys.clear();
+      this.hud.clearTouchInput();
       this.audio.updateEngine(0, 0, false, false);
       this.announcer.announceStatus('Race paused', { bypassThrottle: true });
     } else if (this.phase === 'paused') {
@@ -214,20 +217,33 @@ export class Game {
 
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.hud.clearTouchInput();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.keys.clear();
+        this.hud.clearTouchInput();
+      }
     });
   }
 
   private readInput(): BoatInput {
+    const touch = this.hud.getTouchInput();
+
     let throttle = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) throttle += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 1;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp') || touch.throttle > 0) throttle += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown') || touch.throttle < 0) throttle -= 1;
 
     let steer = 0;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) steer -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft') || touch.steer < 0) steer -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight') || touch.steer > 0) steer += 1;
 
     const boost =
-      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('Space');
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.keys.has('Space') ||
+      touch.boost;
 
     return { throttle, steer, boost };
   }
@@ -463,6 +479,7 @@ export class Game {
           this.referenceLapSplits = [...this.currentLapSplits, lapDur];
         }
         this.phase = 'finished';
+        this.hud.clearTouchInput();
         this.audio.playFinish();
         const finishRank = this.course.getPlayerRank(telemetry.position);
         this.announcer.announceStatus(
