@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { BoatTelemetry, CheckpointGate, Difficulty, MinimapRacer, RaceSnapshot } from './types';
+import { BoatInput, BoatTelemetry, CheckpointGate, Difficulty, MinimapRacer, RaceSnapshot } from './types';
+
+type TouchControlAction = 'left' | 'right' | 'throttle' | 'brake' | 'boost';
 
 const SPEED_ARC_LENGTH = Math.PI * 72; // Semi-circle path M 18 90 A 72 72 0 0 1 162 90
 const MINIMAP_LOGICAL_SIZE = 124;
@@ -69,12 +71,29 @@ export class HUD {
   private readonly boostSegments: HTMLElement[];
 
   private readonly pauseBtn: HTMLButtonElement;
+  private readonly restartBtn: HTMLButtonElement;
   private readonly pauseIconEl: Element;
   private readonly playIconEl: Element;
+  private readonly mobileRestartBtn: HTMLButtonElement;
+  private readonly mobilePauseBtn: HTMLButtonElement;
+  private readonly mobilePauseIconEl: Element;
+  private readonly mobilePlayIconEl: Element;
+  private readonly mobileSpeedEl: HTMLElement;
+  private readonly mobilePosEl: HTMLElement;
+  private readonly mobileLapEl: HTMLElement;
+  private readonly mobileTimeEl: HTMLElement;
+  private readonly mobileGatesEl: HTMLElement;
+  private readonly mobileNextGateEl: HTMLElement;
+  private readonly mobileBoostFillEl: HTMLElement;
+  private readonly mobileBoostPctEl: HTMLElement;
   private readonly pauseLapEl: HTMLElement;
   private readonly pauseTimeEl: HTMLElement;
   private readonly pauseCameraBtn: HTMLButtonElement;
   private readonly pauseMuteBtn: HTMLButtonElement;
+
+  private readonly touchControlButtons = new Map<TouchControlAction, HTMLButtonElement>();
+  private readonly activeTouchPointers = new Map<number, TouchControlAction>();
+  private readonly touchInput: BoatInput = { throttle: 0, steer: 0, boost: false };
 
   private readonly finishPositionEl: HTMLElement;
   private readonly finishTimeEl: HTMLElement;
@@ -128,8 +147,21 @@ export class HUD {
     );
 
     this.pauseBtn = document.getElementById('btn-pause') as HTMLButtonElement;
+    this.restartBtn = document.getElementById('btn-restart') as HTMLButtonElement;
     this.pauseIconEl = document.getElementById('icon-pause')!;
     this.playIconEl = document.getElementById('icon-play')!;
+    this.mobileRestartBtn = document.getElementById('btn-mobile-restart') as HTMLButtonElement;
+    this.mobilePauseBtn = document.getElementById('btn-mobile-pause') as HTMLButtonElement;
+    this.mobilePauseIconEl = document.getElementById('icon-mobile-pause')!;
+    this.mobilePlayIconEl = document.getElementById('icon-mobile-play')!;
+    this.mobileSpeedEl = document.getElementById('hud-mobile-speed')!;
+    this.mobilePosEl = document.getElementById('hud-mobile-pos')!;
+    this.mobileLapEl = document.getElementById('hud-mobile-lap')!;
+    this.mobileTimeEl = document.getElementById('hud-mobile-time')!;
+    this.mobileGatesEl = document.getElementById('hud-mobile-gates')!;
+    this.mobileNextGateEl = document.getElementById('hud-mobile-next-gate')!;
+    this.mobileBoostFillEl = document.getElementById('hud-mobile-boost-fill')!;
+    this.mobileBoostPctEl = document.getElementById('hud-mobile-boost-pct')!;
     this.pauseLapEl = document.getElementById('pause-lap')!;
     this.pauseTimeEl = document.getElementById('pause-time')!;
     this.pauseCameraBtn = document.getElementById('btn-pause-camera') as HTMLButtonElement;
@@ -157,7 +189,10 @@ export class HUD {
     document.getElementById('btn-play-again')!.addEventListener('click', callbacks.onRestart);
     document.getElementById('btn-resume')!.addEventListener('click', callbacks.onTogglePause);
     document.getElementById('btn-pause-restart')!.addEventListener('click', callbacks.onRestart);
+    this.restartBtn.addEventListener('click', callbacks.onRestart);
+    this.mobileRestartBtn.addEventListener('click', callbacks.onRestart);
     this.pauseBtn.addEventListener('click', callbacks.onTogglePause);
+    this.mobilePauseBtn.addEventListener('click', callbacks.onTogglePause);
 
     document.getElementById('btn-camera')!.addEventListener('click', callbacks.onToggleCamera);
     this.pauseCameraBtn.addEventListener('click', callbacks.onToggleCamera);
@@ -179,6 +214,123 @@ export class HUD {
     };
     this.diffNormalBtn.addEventListener('click', () => selectDifficulty('normal'));
     this.diffHardBtn.addEventListener('click', () => selectDifficulty('hard'));
+
+    this.initTouchControls();
+  }
+
+  private initTouchControls(): void {
+    const coarseMedia = window.matchMedia('(pointer: coarse)');
+    const updateTouchVisibility = () => {
+      const hasTouch = coarseMedia.matches || (navigator.maxTouchPoints ?? 0) > 0;
+      this.hudEl.classList.toggle('touch-enabled', hasTouch);
+    };
+    updateTouchVisibility();
+    coarseMedia.addEventListener?.('change', updateTouchVisibility);
+
+    // Also enable touch controls immediately if the user touches the screen on hybrid devices
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType === 'touch') {
+          this.hudEl.classList.add('touch-enabled');
+        }
+      },
+      { passive: true }
+    );
+
+    const touchContainer = document.getElementById('touch-controls');
+    touchContainer?.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    const buttons = document.querySelectorAll<HTMLButtonElement>('[data-touch-control]');
+    buttons.forEach((btn) => {
+      const action = btn.dataset.touchControl as TouchControlAction | undefined;
+      if (!action) return;
+      this.touchControlButtons.set(action, btn);
+
+      const releasePointer = (pointerId: number) => {
+        if (!this.activeTouchPointers.has(pointerId)) return;
+        this.activeTouchPointers.delete(pointerId);
+        this.syncTouchInputState();
+      };
+
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (e.pointerType === 'touch') {
+          this.hudEl.classList.add('touch-enabled');
+        }
+        try {
+          btn.setPointerCapture?.(e.pointerId);
+        } catch {
+          // Synthetic PointerEvents in automated tests may not have an active pointer to capture
+        }
+        this.activeTouchPointers.set(e.pointerId, action);
+        this.syncTouchInputState();
+      });
+
+      btn.addEventListener('pointerup', (e) => {
+        e.preventDefault();
+        releasePointer(e.pointerId);
+      });
+
+      btn.addEventListener('pointercancel', (e) => {
+        releasePointer(e.pointerId);
+      });
+
+      btn.addEventListener('lostpointercapture', (e) => {
+        releasePointer(e.pointerId);
+      });
+
+      btn.addEventListener('pointerleave', (e) => {
+        // Release if pointer capture is not held so controls never stick when a gesture leaves
+        let hasCapture = false;
+        try {
+          hasCapture = btn.hasPointerCapture?.(e.pointerId) ?? false;
+        } catch {
+          hasCapture = false;
+        }
+        if (!hasCapture) {
+          releasePointer(e.pointerId);
+        }
+      });
+    });
+  }
+
+  private syncTouchInputState(): void {
+    let left = false;
+    let right = false;
+    let throttle = false;
+    let brake = false;
+    let boost = false;
+
+    for (const action of this.activeTouchPointers.values()) {
+      if (action === 'left') left = true;
+      else if (action === 'right') right = true;
+      else if (action === 'throttle') throttle = true;
+      else if (action === 'brake') brake = true;
+      else if (action === 'boost') boost = true;
+    }
+
+    this.touchInput.steer = (right ? 1 : 0) - (left ? 1 : 0);
+    this.touchInput.throttle = (throttle ? 1 : 0) - (brake ? 1 : 0);
+    this.touchInput.boost = boost;
+
+    this.touchControlButtons.get('left')?.classList.toggle('is-pressed', left);
+    this.touchControlButtons.get('right')?.classList.toggle('is-pressed', right);
+    this.touchControlButtons.get('throttle')?.classList.toggle('is-pressed', throttle);
+    this.touchControlButtons.get('brake')?.classList.toggle('is-pressed', brake);
+    this.touchControlButtons.get('boost')?.classList.toggle('is-pressed', boost);
+  }
+
+  public getTouchInput(): Readonly<BoatInput> {
+    return this.touchInput;
+  }
+
+  public clearTouchInput(): void {
+    if (this.activeTouchPointers.size === 0 && this.touchInput.throttle === 0 && this.touchInput.steer === 0 && !this.touchInput.boost) {
+      return;
+    }
+    this.activeTouchPointers.clear();
+    this.syncTouchInputState();
   }
 
   public setMuteState(muted: boolean): void {
@@ -237,6 +389,9 @@ export class HUD {
     this.pauseIconEl.classList.toggle('hidden', isPaused);
     this.playIconEl.classList.toggle('hidden', !isPaused);
     this.pauseBtn.setAttribute('aria-label', isPaused ? 'Resume Race' : 'Pause Race');
+    this.mobilePauseIconEl.classList.toggle('hidden', isPaused);
+    this.mobilePlayIconEl.classList.toggle('hidden', !isPaused);
+    this.mobilePauseBtn.setAttribute('aria-label', isPaused ? 'Resume Race' : 'Pause Race');
 
     // Countdown banner
     const showCountdown = race.phase === 'countdown' && race.countdownValue !== '';
@@ -254,14 +409,23 @@ export class HUD {
 
     if (isMenu) return;
 
-    // Top-left Telemetry Card
-    this.posEl.textContent = ordinalLower(race.positionRank);
+    // Top-left Telemetry Card + Mobile Top Bar sync
+    const posText = ordinalLower(race.positionRank);
+    const formattedTime = formatTime(race.raceTime);
+    const roundedDist = `${Math.round(race.nextGateDistance)}m`;
+    this.posEl.textContent = posText;
     this.totalRacersEl.textContent = `/ ${race.totalRacers}`;
     this.lapEl.innerHTML = `${race.lap}<span class="lap-total"> / ${race.totalLaps}</span>`;
     this.gatesEl.textContent = `${race.checkpoint} / ${race.totalCheckpoints}`;
-    this.nextGateDistEl.textContent = `${Math.round(race.nextGateDistance)}m`;
-    this.timeEl.textContent = formatTime(race.raceTime);
+    this.nextGateDistEl.textContent = roundedDist;
+    this.timeEl.textContent = formattedTime;
     this.bestLapEl.textContent = race.bestLapTime !== null ? formatTime(race.bestLapTime) : '--:--.--';
+
+    this.mobilePosEl.textContent = posText;
+    this.mobileLapEl.textContent = `L${race.lap}/${race.totalLaps}`;
+    this.mobileTimeEl.textContent = formattedTime;
+    this.mobileGatesEl.textContent = `G ${race.checkpoint}/${race.totalCheckpoints}`;
+    this.mobileNextGateEl.textContent = roundedDist;
 
     // Split delta pill
     this.splitDeltaEl.textContent = formatSplitDelta(race.splitDelta);
@@ -270,8 +434,10 @@ export class HUD {
     this.splitDeltaEl.classList.toggle('split-behind', deltaVal > 0.005 && deltaVal < 2.0);
     this.splitDeltaEl.classList.toggle('split-behind-heavy', deltaVal >= 2.0);
 
-    // Bottom-right Speedometer Cluster
-    this.speedEl.textContent = String(Math.round(telemetry.speedKnots));
+    // Bottom-right Speedometer Cluster + Mobile Top Bar speed/boost sync
+    const speedRounded = String(Math.round(telemetry.speedKnots));
+    this.speedEl.textContent = speedRounded;
+    this.mobileSpeedEl.textContent = speedRounded;
 
     const speedRatio = Math.min(Math.max(telemetry.speedKnots / 98, 0), 1);
     const throttleBoost = Math.max(0, telemetry.throttle) * 0.06;
@@ -285,6 +451,8 @@ export class HUD {
     // 10-segment Boost Bar (segments 1-7 electric cyan, segments 8-10 warm amber)
     const boostPct = Math.round(telemetry.boostEnergy * 100);
     this.boostPctEl.textContent = `${boostPct}%`;
+    this.mobileBoostPctEl.textContent = `${boostPct}%`;
+    this.mobileBoostFillEl.style.width = `${boostPct}%`;
     for (let i = 0; i < this.boostSegments.length; i++) {
       const seg = this.boostSegments[i];
       const segFill = Math.max(0, Math.min(1, (telemetry.boostEnergy - i * 0.1) / 0.1));
