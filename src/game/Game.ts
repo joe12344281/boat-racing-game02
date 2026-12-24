@@ -1,0 +1,355 @@
+import * as THREE from 'three';
+import { SoundEngine } from './Audio';
+import { RaceCourse } from './Course';
+import { WaterEffects } from './Effects';
+import { Environment } from './Environment';
+import { HUD } from './HUD';
+import { Speedboat } from './Speedboat';
+import { BoatInput, CameraMode, GamePhase, RaceSnapshot } from './types';
+import { OceanWater } from './Water';
+
+export class Game {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+
+  private readonly environment: Environment;
+  private readonly water: OceanWater;
+  private readonly boat: Speedboat;
+  private readonly effects: WaterEffects;
+  private readonly course: RaceCourse;
+  private readonly audio: SoundEngine;
+  private readonly hud: HUD;
+  private readonly courseOutline: THREE.Vector3[];
+
+  private phase: GamePhase = 'menu';
+  private cameraMode: CameraMode = 'chase';
+  private keys = new Set<string>();
+
+  private elapsedTime = 0;
+  private lastFrameMs = 0;
+  private countdownTimer = 0;
+  private lastCountdownStep = -1;
+  private raceTime = 0;
+  private lapStartTime = 0;
+  private bestLapTime: number | null = null;
+
+  private readonly camCurrentPos = new THREE.Vector3();
+  private readonly camCurrentLook = new THREE.Vector3();
+  private readonly tempVecA = new THREE.Vector3();
+  private readonly tempVecB = new THREE.Vector3();
+
+  constructor(container: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(
+      62,
+      container.clientWidth / Math.max(container.clientHeight, 1),
+      0.5,
+      1600
+    );
+
+    this.environment = new Environment(this.scene);
+    this.water = new OceanWater(
+      this.environment.sunDirection,
+      this.environment.fogColor,
+      this.environment.fogDensity
+    );
+    this.scene.add(this.water.mesh);
+
+    this.boat = new Speedboat(0xff5a1f, 0xfacc15);
+    this.scene.add(this.boat.mesh);
+
+    this.effects = new WaterEffects(this.scene);
+    this.course = new RaceCourse(this.scene);
+    this.courseOutline = this.course.getCourseOutlinePoints();
+    this.audio = new SoundEngine();
+
+    this.hud = new HUD({
+      onStart: () => this.startCountdown(),
+      onRestart: () => this.startCountdown(),
+      onToggleCamera: () => this.cycleCamera(),
+      onToggleMute: () => this.audio.toggleMute(),
+    });
+
+    this.resetBoatToStart();
+    this.bindEvents();
+
+    this.lastFrameMs = performance.now();
+    requestAnimationFrame(this.loop);
+  }
+
+  private resetBoatToStart(): void {
+    this.boat.reset(this.course.startPosition, this.course.startHeading);
+    this.course.reset();
+    this.effects.clear();
+    this.raceTime = 0;
+    this.lapStartTime = 0;
+    this.bestLapTime = null;
+
+    // Snap camera immediately behind boat so there's no sweeping jump
+    const fwd = this.boat.getForwardVector(this.tempVecA);
+    this.camCurrentPos
+      .copy(this.boat.position)
+      .addScaledVector(fwd, -15)
+      .add(new THREE.Vector3(0, 6.5, 0));
+    this.camCurrentLook.copy(this.boat.position).addScaledVector(fwd, 10);
+  }
+
+  public startCountdown(): void {
+    this.audio.unlock();
+    this.resetBoatToStart();
+    this.phase = 'countdown';
+    this.countdownTimer = 3.0;
+    this.lastCountdownStep = 4;
+  }
+
+  private cycleCamera(): void {
+    const order: CameraMode[] = ['chase', 'close', 'overhead'];
+    const idx = order.indexOf(this.cameraMode);
+    this.cameraMode = order[(idx + 1) % order.length];
+    this.hud.showBanner(`CAMERA: ${this.cameraMode.toUpperCase()}`);
+  }
+
+  private bindEvents(): void {
+    window.addEventListener('resize', () => {
+      const parent = this.renderer.domElement.parentElement;
+      if (!parent) return;
+      const w = parent.clientWidth;
+      const h = Math.max(parent.clientHeight, 1);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        e.preventDefault();
+      }
+      this.keys.add(e.code);
+
+      if (e.repeat) return;
+      if (e.code === 'KeyC' && this.phase !== 'menu') {
+        this.cycleCamera();
+      } else if (e.code === 'KeyR' && this.phase !== 'menu') {
+        this.startCountdown();
+      } else if (e.code === 'KeyM') {
+        const muted = this.audio.toggleMute();
+        this.hud.setMuteState(muted);
+      } else if (e.code === 'Enter' && (this.phase === 'menu' || this.phase === 'finished')) {
+        this.startCountdown();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+    });
+
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+    });
+  }
+
+  private readInput(): BoatInput {
+    let throttle = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) throttle += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 1;
+
+    let steer = 0;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) steer -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer += 1;
+
+    const boost =
+      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('Space');
+
+    return { throttle, steer, boost };
+  }
+
+  private updateCamera(dt: number, speedMs: number, isBoosting: boolean): void {
+    if (this.phase === 'menu') {
+      // Dramatic slow orbit around the idling speedboat on the sunlit ocean
+      const orbitAngle = this.elapsedTime * 0.28 + this.boat.heading + 0.65;
+      const radius = 15.5;
+      this.camera.position.set(
+        this.boat.position.x + Math.sin(orbitAngle) * radius,
+        this.boat.position.y + 5.2 + Math.sin(this.elapsedTime * 0.7) * 0.5,
+        this.boat.position.z + Math.cos(orbitAngle) * radius
+      );
+      this.camera.lookAt(this.boat.position.x, this.boat.position.y + 1.0, this.boat.position.z);
+      this.camera.fov = 56;
+      this.camera.updateProjectionMatrix();
+      return;
+    }
+
+    const fwd = this.boat.getForwardVector(this.tempVecA);
+    let backDist = 14.5;
+    let height = 5.6;
+    let lookAhead = 14;
+    let baseFov = 62;
+
+    if (this.cameraMode === 'close') {
+      backDist = 9.8;
+      height = 3.4;
+      lookAhead = 18;
+      baseFov = 68;
+    } else if (this.cameraMode === 'overhead') {
+      backDist = 26;
+      height = 24;
+      lookAhead = 10;
+      baseFov = 58;
+    }
+
+    // Dynamic FOV widens with speed and nitro boost
+    const targetFov = baseFov + Math.min(speedMs * 0.25, 11) + (isBoosting ? 7.5 : 0);
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
+    this.camera.updateProjectionMatrix();
+
+    const desiredPos = this.tempVecB
+      .copy(this.boat.position)
+      .addScaledVector(fwd, -backDist);
+    desiredPos.y = Math.max(this.water.getWaveHeight(desiredPos.x, desiredPos.z, this.elapsedTime) + 1.6, this.boat.position.y + height);
+
+    // Subtle high-speed water chop shake
+    const shakeAmp = Math.min(speedMs / 60, 1) * (isBoosting ? 0.14 : 0.05);
+    desiredPos.x += Math.sin(this.elapsedTime * 34) * shakeAmp;
+    desiredPos.y += Math.cos(this.elapsedTime * 41) * shakeAmp;
+
+    const desiredLook = new THREE.Vector3()
+      .copy(this.boat.position)
+      .addScaledVector(fwd, lookAhead);
+    desiredLook.y = this.boat.position.y + 1.2;
+
+    const followLerp = 1 - Math.exp(-7.5 * dt);
+    this.camCurrentPos.lerp(desiredPos, followLerp);
+    this.camCurrentLook.lerp(desiredLook, 1 - Math.exp(-10.5 * dt));
+
+    this.camera.position.copy(this.camCurrentPos);
+    this.camera.lookAt(this.camCurrentLook);
+  }
+
+  private loop = (nowMs: number): void => {
+    requestAnimationFrame(this.loop);
+
+    const rawDt = (nowMs - this.lastFrameMs) / 1000;
+    this.lastFrameMs = nowMs;
+    const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+    this.elapsedTime += dt;
+
+    // Countdown state machine
+    let countdownValue = '';
+    if (this.phase === 'countdown') {
+      this.countdownTimer -= dt;
+      const step = Math.ceil(this.countdownTimer);
+      if (step >= 1 && step <= 3) {
+        countdownValue = String(step);
+        if (step !== this.lastCountdownStep) {
+          this.lastCountdownStep = step;
+          this.audio.playBeep(false);
+        }
+      } else if (this.countdownTimer > -0.45) {
+        countdownValue = 'GO!';
+        if (this.lastCountdownStep !== 0) {
+          this.lastCountdownStep = 0;
+          this.audio.playBeep(true);
+          this.phase = 'racing';
+          this.lapStartTime = 0;
+          this.hud.showBanner('GO! FULL THROTTLE!');
+        }
+      }
+    }
+
+    if (this.phase === 'racing') {
+      this.raceTime += dt;
+    }
+
+    const input = this.readInput();
+    const controlsEnabled = this.phase === 'racing';
+
+    const telemetry = this.boat.update(
+      dt,
+      this.elapsedTime,
+      input,
+      this.water,
+      this.environment.colliders,
+      controlsEnabled
+    );
+
+    // Update ocean & environment centered on the boat
+    this.water.update(this.elapsedTime, telemetry.position.x, telemetry.position.z);
+    this.environment.update(dt, telemetry.position);
+    this.effects.update(dt, this.elapsedTime, telemetry, this.water);
+
+    // Update race course, buoys, AI rivals, and checkpoint detection
+    const progress = this.course.update(
+      dt,
+      this.elapsedTime,
+      this.water,
+      telemetry.position,
+      this.phase === 'racing'
+    );
+
+    if (progress.checkpointPassed) {
+      if (progress.raceFinished) {
+        const lapDur = this.raceTime - this.lapStartTime;
+        if (this.bestLapTime === null || lapDur < this.bestLapTime) {
+          this.bestLapTime = lapDur;
+        }
+        this.phase = 'finished';
+        this.audio.playFinish();
+      } else if (progress.lapCompleted) {
+        const lapDur = this.raceTime - this.lapStartTime;
+        this.lapStartTime = this.raceTime;
+        if (this.bestLapTime === null || lapDur < this.bestLapTime) {
+          this.bestLapTime = lapDur;
+        }
+        this.audio.playCheckpoint();
+        this.hud.showBanner(`LAP ${this.course.currentLap} / ${this.course.totalLaps}`);
+      } else {
+        this.audio.playCheckpoint();
+        this.hud.showBanner(`GATE ${this.course.passedCountThisLap} / ${this.course.checkpoints.length}`);
+      }
+    }
+
+    // Update engine audio
+    this.audio.updateEngine(
+      Math.min(telemetry.speedMs / 46, 1.3),
+      telemetry.throttle,
+      telemetry.isBoosting,
+      this.phase === 'racing'
+    );
+
+    // Update camera & render
+    this.updateCamera(dt, telemetry.speedMs, telemetry.isBoosting);
+    this.renderer.render(this.scene, this.camera);
+
+    // Update HUD & minimap
+    const snapshot: RaceSnapshot = {
+      phase: this.phase,
+      lap: this.course.currentLap,
+      totalLaps: this.course.totalLaps,
+      checkpoint: this.course.passedCountThisLap,
+      totalCheckpoints: this.course.checkpoints.length,
+      positionRank: this.course.getPlayerRank(telemetry.position),
+      totalRacers: this.course.getTotalRacers(),
+      raceTime: this.raceTime,
+      bestLapTime: this.bestLapTime,
+      topSpeedKnots: this.boat.topSpeedKnots,
+      countdownValue,
+    };
+
+    const nextGatePos = this.course.checkpoints[this.course.nextCheckpointIndex].center;
+    const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);
+    this.hud.update(snapshot, telemetry, this.courseOutline, nextGatePos, racers);
+  };
+}

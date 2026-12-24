@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HydroVeloce — 3D Speedboat Racing</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="canvas-container"></div>
+
+      <!-- Top-left Race Telemetry (hidden in menu) -->
+      <div id="hud" class="hud hidden">
+        <div class="hud-top">
+          <div class="hud-card race-meta">
+            <div class="meta-block">
+              <span class="label">POSITION</span>
+              <span class="value" id="hud-position">1<small>ST</small> <span class="muted">/ 3</span></span>
+            </div>
+            <div class="meta-divider"></div>
+            <div class="meta-block">
+              <span class="label">LAP</span>
+              <span class="value" id="hud-lap">1 <span class="muted">/ 3</span></span>
+            </div>
+            <div class="meta-divider"></div>
+            <div class="meta-block">
+              <span class="label">GATE</span>
+              <span class="value" id="hud-checkpoint">0 <span class="muted">/ 12</span></span>
+            </div>
+          </div>
+
+          <div class="hud-card timer-card">
+            <div class="meta-block">
+              <span class="label">RACE TIME</span>
+              <span class="value mono" id="hud-time">00:00.00</span>
+            </div>
+            <div class="meta-divider"></div>
+            <div class="meta-block">
+              <span class="label">BEST LAP</span>
+              <span class="value mono" id="hud-best-lap">--:--.--</span>
+            </div>
+          </div>
+
+          <div class="hud-actions">
+            <button id="btn-camera" class="icon-btn" title="Switch Camera (C)">CAM</button>
+            <button id="btn-mute" class="icon-btn" title="Toggle Audio (M)">SFX</button>
+            <button id="btn-restart" class="icon-btn" title="Restart Race (R)">RESET</button>
+          </div>
+        </div>
+
+        <!-- Checkpoint Toast -->
+        <div id="checkpoint-banner" class="checkpoint-banner hidden">CHECKPOINT</div>
+
+        <!-- Bottom Bar: Minimap + Speedometer + Boost -->
+        <div class="hud-bottom">
+          <div class="hud-card minimap-card">
+            <canvas id="minimap-canvas" width="168" height="168"></canvas>
+            <span class="minimap-label">COURSE MAP</span>
+          </div>
+
+          <div class="hud-controls-hint">
+            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows Drive</span>
+            <span><kbd>SHIFT</kbd> / <kbd>SPACE</kbd> Boost</span>
+            <span><kbd>C</kbd> Camera</span>
+            <span><kbd>R</kbd> Restart</span>
+          </div>
+
+          <div class="hud-card speed-card">
+            <div class="speed-readout">
+              <span id="hud-speed" class="speed-number mono">0</span>
+              <span class="speed-unit">KTS</span>
+            </div>
+            <div class="gauge-row">
+              <span class="gauge-label">THROTTLE</span>
+              <div class="bar-track">
+                <div id="hud-throttle-bar" class="bar-fill throttle-fill"></div>
+              </div>
+            </div>
+            <div class="gauge-row">
+              <span class="gauge-label">NITRO</span>
+              <div class="bar-track">
+                <div id="hud-boost-bar" class="bar-fill boost-fill"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Countdown Overlay -->
+      <div id="countdown-overlay" class="countdown-overlay hidden">
+        <div id="countdown-text" class="countdown-text">3</div>
+      </div>
+
+      <!-- Start Menu Overlay -->
+      <div id="menu-overlay" class="overlay">
+        <div class="modal-card">
+          <div class="badge">OFFSHORE GRAND PRIX</div>
+          <h1 class="game-title">HYDRO<span>VELOCE</span></h1>
+          <p class="game-subtitle">
+            High-speed 3D offshore speedboat racing with dynamic ocean waves, buoyancy physics, and turbo boost.
+          </p>
+
+          <div class="controls-grid">
+            <div class="control-item">
+              <div class="keys"><kbd>W</kbd> <kbd>S</kbd> / <kbd>↑</kbd> <kbd>↓</kbd></div>
+              <span>Throttle &amp; Reverse</span>
+            </div>
+            <div class="control-item">
+              <div class="keys"><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></div>
+              <span>Steer &amp; Carve</span>
+            </div>
+            <div class="control-item">
+              <div class="keys"><kbd>SHIFT</kbd> / <kbd>SPACE</kbd></div>
+              <span>Turbo Nitro Boost</span>
+            </div>
+            <div class="control-item">
+              <div class="keys"><kbd>C</kbd> / <kbd>R</kbd> / <kbd>M</kbd></div>
+              <span>Camera / Reset / Audio</span>
+            </div>
+          </div>
+
+          <button id="btn-start" class="primary-btn">START RACE</button>
+        </div>
+      </div>
+
+      <!-- Finish Overlay -->
+      <div id="finish-overlay" class="overlay hidden">
+        <div class="modal-card finish-card">
+          <div class="badge" id="finish-badge">RACE COMPLETE</div>
+          <h2 class="finish-title" id="finish-position">1ST PLACE</h2>
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="label">TOTAL TIME</span>
+              <span class="stat-val mono" id="finish-time">00:00.00</span>
+            </div>
+            <div class="stat-box">
+              <span class="label">BEST LAP</span>
+              <span class="stat-val mono" id="finish-best-lap">00:00.00</span>
+            </div>
+            <div class="stat-box">
+              <span class="label">TOP SPEED</span>
+              <span class="stat-val mono" id="finish-top-speed">0 KTS</span>
+            </div>
+          </div>
+          <button id="btn-play-again" class="primary-btn">RACE AGAIN</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
