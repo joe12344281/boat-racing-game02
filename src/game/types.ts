@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type GamePhase = 'menu' | 'countdown' | 'racing' | 'finished';
+export type GamePhase = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 
 export type CameraMode = 'chase' | 'close' | 'overhead';
 
@@ -51,8 +51,10 @@ export interface RaceSnapshot {
   totalRacers: number;
   raceTime: number;
   bestLapTime: number | null;
+  splitDelta: number | null;
   topSpeedKnots: number;
   countdownValue: string;
+  cameraMode: CameraMode;
 }
 
 export interface MinimapRacer {

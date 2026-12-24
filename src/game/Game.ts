@@ -23,6 +23,7 @@ export class Game {
   private readonly courseOutline: THREE.Vector3[];
 
   private phase: GamePhase = 'menu';
+  private pausedFromPhase: 'countdown' | 'racing' = 'racing';
   private cameraMode: CameraMode = 'chase';
   private keys = new Set<string>();
 
@@ -33,6 +34,10 @@ export class Game {
   private raceTime = 0;
   private lapStartTime = 0;
   private bestLapTime: number | null = null;
+  private splitDelta: number | null = null;
+  private currentLapSplits: number[] = [];
+  private referenceLapSplits: number[] | null = null;
+  private lastTelemetry: ReturnType<Speedboat['update']> | null = null;
 
   private readonly camCurrentPos = new THREE.Vector3();
   private readonly camCurrentLook = new THREE.Vector3();
@@ -79,6 +84,7 @@ export class Game {
     this.hud = new HUD({
       onStart: () => this.startCountdown(),
       onRestart: () => this.startCountdown(),
+      onTogglePause: () => this.togglePause(),
       onToggleCamera: () => this.cycleCamera(),
       onToggleMute: () => this.audio.toggleMute(),
     });
@@ -97,6 +103,9 @@ export class Game {
     this.raceTime = 0;
     this.lapStartTime = 0;
     this.bestLapTime = null;
+    this.splitDelta = null;
+    this.currentLapSplits = [];
+    this.referenceLapSplits = null;
 
     // Snap camera immediately behind boat so there's no sweeping jump
     const fwd = this.boat.getForwardVector(this.tempVecA);
@@ -113,6 +122,17 @@ export class Game {
     this.phase = 'countdown';
     this.countdownTimer = 3.0;
     this.lastCountdownStep = 4;
+  }
+
+  public togglePause(): void {
+    if (this.phase === 'racing' || this.phase === 'countdown') {
+      this.pausedFromPhase = this.phase;
+      this.phase = 'paused';
+      this.keys.clear();
+      this.audio.updateEngine(0, 0, false, false);
+    } else if (this.phase === 'paused') {
+      this.phase = this.pausedFromPhase;
+    }
   }
 
   private cycleCamera(): void {
@@ -140,7 +160,9 @@ export class Game {
       this.keys.add(e.code);
 
       if (e.repeat) return;
-      if (e.code === 'KeyC' && this.phase !== 'menu') {
+      if ((e.code === 'Escape' || e.code === 'KeyP') && (this.phase === 'racing' || this.phase === 'countdown' || this.phase === 'paused')) {
+        this.togglePause();
+      } else if (e.code === 'KeyC' && this.phase !== 'menu') {
         this.cycleCamera();
       } else if (e.code === 'KeyR' && this.phase !== 'menu') {
         this.startCountdown();
@@ -244,6 +266,48 @@ export class Game {
     const rawDt = (nowMs - this.lastFrameMs) / 1000;
     this.lastFrameMs = nowMs;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+
+    // When paused, freeze simulation & timers while keeping rendering and HUD responsive
+    if (this.phase === 'paused') {
+      this.renderer.render(this.scene, this.camera);
+      const telemetry = this.lastTelemetry ?? {
+        speedMs: 0,
+        speedKnots: 0,
+        throttle: 0,
+        boostEnergy: this.boat.boostEnergy,
+        isBoosting: false,
+        isAirborne: false,
+        turnRate: 0,
+        heading: this.boat.heading,
+        position: this.boat.position,
+      };
+      const snapshot: RaceSnapshot = {
+        phase: this.phase,
+        lap: this.course.currentLap,
+        totalLaps: this.course.totalLaps,
+        checkpoint: this.course.passedCountThisLap,
+        totalCheckpoints: this.course.checkpoints.length,
+        positionRank: this.course.getPlayerRank(telemetry.position),
+        totalRacers: this.course.getTotalRacers(),
+        raceTime: this.raceTime,
+        bestLapTime: this.bestLapTime,
+        splitDelta: this.splitDelta,
+        topSpeedKnots: this.boat.topSpeedKnots,
+        countdownValue: '',
+        cameraMode: this.cameraMode,
+      };
+      const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);
+      this.hud.update(
+        snapshot,
+        telemetry,
+        this.courseOutline,
+        this.course.checkpoints,
+        this.course.nextCheckpointIndex,
+        racers
+      );
+      return;
+    }
+
     this.elapsedTime += dt;
 
     // Countdown state machine
@@ -284,6 +348,7 @@ export class Game {
       this.environment.colliders,
       controlsEnabled
     );
+    this.lastTelemetry = telemetry;
 
     // Update ocean & environment centered on the boat
     this.water.update(this.elapsedTime, telemetry.position.x, telemetry.position.z);
@@ -300,22 +365,41 @@ export class Game {
     );
 
     if (progress.checkpointPassed) {
+      const lapElapsed = this.raceTime - this.lapStartTime;
+
       if (progress.raceFinished) {
-        const lapDur = this.raceTime - this.lapStartTime;
+        const lapDur = lapElapsed;
+        if (this.bestLapTime !== null) {
+          this.splitDelta = lapDur - this.bestLapTime;
+        }
         if (this.bestLapTime === null || lapDur < this.bestLapTime) {
           this.bestLapTime = lapDur;
+          this.referenceLapSplits = [...this.currentLapSplits, lapDur];
         }
         this.phase = 'finished';
         this.audio.playFinish();
       } else if (progress.lapCompleted) {
-        const lapDur = this.raceTime - this.lapStartTime;
+        const lapDur = lapElapsed;
         this.lapStartTime = this.raceTime;
+        if (this.bestLapTime !== null) {
+          this.splitDelta = lapDur - this.bestLapTime;
+        } else {
+          this.splitDelta = 0;
+        }
+        const completedSplits = [...this.currentLapSplits, lapDur];
         if (this.bestLapTime === null || lapDur < this.bestLapTime) {
           this.bestLapTime = lapDur;
+          this.referenceLapSplits = completedSplits;
         }
+        this.currentLapSplits = [];
         this.audio.playCheckpoint();
         this.hud.showBanner(`LAP ${this.course.currentLap} / ${this.course.totalLaps}`);
       } else {
+        const gateSlot = this.course.passedCountThisLap - 1;
+        this.currentLapSplits[gateSlot] = lapElapsed;
+        if (this.referenceLapSplits && this.referenceLapSplits[gateSlot] !== undefined) {
+          this.splitDelta = lapElapsed - this.referenceLapSplits[gateSlot];
+        }
         this.audio.playCheckpoint();
         this.hud.showBanner(`GATE ${this.course.passedCountThisLap} / ${this.course.checkpoints.length}`);
       }
@@ -344,12 +428,20 @@ export class Game {
       totalRacers: this.course.getTotalRacers(),
       raceTime: this.raceTime,
       bestLapTime: this.bestLapTime,
+      splitDelta: this.splitDelta,
       topSpeedKnots: this.boat.topSpeedKnots,
       countdownValue,
+      cameraMode: this.cameraMode,
     };
 
-    const nextGatePos = this.course.checkpoints[this.course.nextCheckpointIndex].center;
     const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);
-    this.hud.update(snapshot, telemetry, this.courseOutline, nextGatePos, racers);
+    this.hud.update(
+      snapshot,
+      telemetry,
+      this.courseOutline,
+      this.course.checkpoints,
+      this.course.nextCheckpointIndex,
+      racers
+    );
   };
 }
