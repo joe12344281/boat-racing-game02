@@ -29,9 +29,11 @@ function formatSplitDelta(delta: number | null): string {
 export interface HUDCallbacks {
   onStart: () => void;
   onRestart: () => void;
+  onRequestRestart: () => void;
   onTogglePause: () => void;
   onToggleCamera: () => void;
   onToggleMute: () => boolean;
+  onToggleLetterShortcuts: () => boolean;
   onSelectDifficulty: (difficulty: Difficulty) => void;
 }
 
@@ -81,9 +83,18 @@ export class HUD {
   private readonly finishBestLapEl: HTMLElement;
   private readonly finishTopSpeedEl: HTMLElement;
 
+  private readonly cameraBtn: HTMLButtonElement;
+  private readonly cameraKeyEl: HTMLElement;
   private readonly muteBtn: HTMLButtonElement;
+  private readonly muteKeyEl: HTMLElement;
   private readonly soundOnIcon: Element;
   private readonly soundOffIcon: Element;
+  private readonly letterShortcutsBtn: HTMLButtonElement;
+  private readonly letterShortcutsLabelEl: HTMLElement;
+  private readonly restartBtn: HTMLButtonElement;
+  private readonly restartBtnLabelEl: HTMLElement;
+  private readonly kbdThrottleEl: HTMLElement;
+  private readonly kbdSteerEl: HTMLElement;
 
   private readonly minimapCanvas: HTMLCanvasElement;
   private readonly minimapCtx: CanvasRenderingContext2D;
@@ -140,9 +151,18 @@ export class HUD {
     this.finishBestLapEl = document.getElementById('finish-best-lap')!;
     this.finishTopSpeedEl = document.getElementById('finish-top-speed')!;
 
+    this.cameraBtn = document.getElementById('btn-camera') as HTMLButtonElement;
+    this.cameraKeyEl = document.getElementById('key-camera')!;
     this.muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
+    this.muteKeyEl = document.getElementById('key-mute')!;
     this.soundOnIcon = document.getElementById('icon-sound-on')!;
     this.soundOffIcon = document.getElementById('icon-sound-off')!;
+    this.letterShortcutsBtn = document.getElementById('btn-letter-shortcuts') as HTMLButtonElement;
+    this.letterShortcutsLabelEl = document.getElementById('letter-shortcuts-label')!;
+    this.restartBtn = document.getElementById('btn-restart') as HTMLButtonElement;
+    this.restartBtnLabelEl = document.getElementById('restart-btn-label')!;
+    this.kbdThrottleEl = document.getElementById('kbd-throttle')!;
+    this.kbdSteerEl = document.getElementById('kbd-steer')!;
 
     // High-DPI minimap canvas setup
     this.minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
@@ -159,7 +179,7 @@ export class HUD {
     document.getElementById('btn-pause-restart')!.addEventListener('click', callbacks.onRestart);
     this.pauseBtn.addEventListener('click', callbacks.onTogglePause);
 
-    document.getElementById('btn-camera')!.addEventListener('click', callbacks.onToggleCamera);
+    this.cameraBtn.addEventListener('click', callbacks.onToggleCamera);
     this.pauseCameraBtn.addEventListener('click', callbacks.onToggleCamera);
 
     const handleMuteToggle = () => {
@@ -168,6 +188,13 @@ export class HUD {
     };
     this.muteBtn.addEventListener('click', handleMuteToggle);
     this.pauseMuteBtn.addEventListener('click', handleMuteToggle);
+
+    this.letterShortcutsBtn.addEventListener('click', () => {
+      const enabled = callbacks.onToggleLetterShortcuts();
+      this.setLetterShortcutsEnabled(enabled);
+    });
+
+    this.restartBtn.addEventListener('click', callbacks.onRequestRestart);
 
     const selectDifficulty = (difficulty: Difficulty) => {
       const isHard = difficulty === 'hard';
@@ -186,6 +213,31 @@ export class HUD {
     this.soundOnIcon.classList.toggle('hidden', muted);
     this.soundOffIcon.classList.toggle('hidden', !muted);
     this.pauseMuteBtn.textContent = muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
+  }
+
+  public setLetterShortcutsEnabled(enabled: boolean): void {
+    this.letterShortcutsBtn.setAttribute('aria-pressed', String(enabled));
+    this.letterShortcutsBtn.classList.toggle('is-off', !enabled);
+    this.letterShortcutsLabelEl.textContent = enabled ? 'Letters: ON' : 'Letters: OFF';
+
+    this.kbdThrottleEl.textContent = enabled ? 'W/S' : '↑/↓';
+    this.kbdSteerEl.textContent = enabled ? 'A/D' : '←/→';
+
+    this.cameraKeyEl.classList.toggle('hidden', !enabled);
+    this.muteKeyEl.classList.toggle('hidden', !enabled);
+
+    this.cameraBtn.title = enabled ? 'Switch Camera (C)' : 'Switch Camera';
+    this.muteBtn.title = enabled ? 'Toggle Audio (M)' : 'Toggle Audio';
+    this.pauseBtn.title = enabled ? 'Pause / Resume (Esc or P)' : 'Pause / Resume (Esc)';
+  }
+
+  public setRestartConfirmState(confirming: boolean): void {
+    this.restartBtn.classList.toggle('is-confirming', confirming);
+    this.restartBtnLabelEl.textContent = confirming ? 'Confirm?' : 'Restart';
+    this.restartBtn.setAttribute(
+      'aria-label',
+      confirming ? 'Confirm Restart Race' : 'Restart Race'
+    );
   }
 
   public showBanner(text: string): void {

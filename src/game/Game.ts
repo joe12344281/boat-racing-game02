@@ -8,6 +8,8 @@ import { Speedboat } from './Speedboat';
 import { BoatInput, CameraMode, Difficulty, GamePhase, RaceSnapshot } from './types';
 import { OceanWater } from './Water';
 
+const LETTER_SHORTCUTS_STORAGE_KEY = 'boat-letter-shortcuts';
+
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
@@ -26,6 +28,9 @@ export class Game {
   private pausedFromPhase: 'countdown' | 'racing' = 'racing';
   private cameraMode: CameraMode = 'chase';
   private keys = new Set<string>();
+  private letterShortcutsEnabled = true;
+  private restartConfirmPending = false;
+  private restartConfirmTimeout: number | null = null;
 
   private elapsedTime = 0;
   private lastFrameMs = 0;
@@ -62,6 +67,11 @@ export class Game {
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.domElement.tabIndex = 0;
+    this.renderer.domElement.setAttribute(
+      'aria-label',
+      'HydroVeloce 3D speedboat racing game canvas'
+    );
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -88,14 +98,19 @@ export class Game {
     this.courseOutline = this.course.getCourseOutlinePoints();
     this.audio = new SoundEngine();
 
+    this.letterShortcutsEnabled = this.loadLetterShortcutsPreference();
+
     this.hud = new HUD({
       onStart: () => this.startCountdown(),
       onRestart: () => this.startCountdown(),
+      onRequestRestart: () => this.requestRestart(),
       onTogglePause: () => this.togglePause(),
       onToggleCamera: () => this.cycleCamera(),
       onToggleMute: () => this.audio.toggleMute(),
+      onToggleLetterShortcuts: () => this.toggleLetterShortcuts(),
       onSelectDifficulty: (difficulty: Difficulty) => this.course.setDifficulty(difficulty),
     });
+    this.hud.setLetterShortcutsEnabled(this.letterShortcutsEnabled);
 
     this.resetBoatToStart();
     this.bindEvents();
@@ -129,22 +144,88 @@ export class Game {
     this.camCurrentLook.copy(this.boat.position).addScaledVector(fwd, 10);
   }
 
+  private loadLetterShortcutsPreference(): boolean {
+    try {
+      const saved = window.localStorage.getItem(LETTER_SHORTCUTS_STORAGE_KEY);
+      if (saved === 'false' || saved === '0') {
+        return false;
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
+  private saveLetterShortcutsPreference(enabled: boolean): void {
+    try {
+      window.localStorage.setItem(LETTER_SHORTCUTS_STORAGE_KEY, String(enabled));
+    } catch {
+      // Ignore storage errors (private browsing / restricted storage)
+    }
+  }
+
+  private toggleLetterShortcuts(): boolean {
+    this.letterShortcutsEnabled = !this.letterShortcutsEnabled;
+    if (!this.letterShortcutsEnabled) {
+      this.keys.delete('KeyW');
+      this.keys.delete('KeyA');
+      this.keys.delete('KeyS');
+      this.keys.delete('KeyD');
+    }
+    this.saveLetterShortcutsPreference(this.letterShortcutsEnabled);
+    return this.letterShortcutsEnabled;
+  }
+
+  private focusCanvas(): void {
+    this.renderer.domElement.focus({ preventScroll: true });
+  }
+
+  private clearRestartConfirmation(): void {
+    this.restartConfirmPending = false;
+    if (this.restartConfirmTimeout !== null) {
+      window.clearTimeout(this.restartConfirmTimeout);
+      this.restartConfirmTimeout = null;
+    }
+    this.hud.setRestartConfirmState(false);
+  }
+
+  private requestRestart(): void {
+    if (this.phase === 'racing' && !this.restartConfirmPending) {
+      this.restartConfirmPending = true;
+      this.hud.setRestartConfirmState(true);
+      this.hud.showBanner('CLICK RESTART AGAIN TO CONFIRM');
+      if (this.restartConfirmTimeout !== null) {
+        window.clearTimeout(this.restartConfirmTimeout);
+      }
+      this.restartConfirmTimeout = window.setTimeout(() => {
+        this.clearRestartConfirmation();
+      }, 3500);
+      return;
+    }
+    this.clearRestartConfirmation();
+    this.startCountdown();
+  }
+
   public startCountdown(): void {
+    this.clearRestartConfirmation();
     this.audio.unlock();
     this.resetBoatToStart();
     this.phase = 'countdown';
     this.countdownTimer = 3.0;
     this.lastCountdownStep = 4;
+    this.focusCanvas();
   }
 
   public togglePause(): void {
     if (this.phase === 'racing' || this.phase === 'countdown') {
+      this.clearRestartConfirmation();
       this.pausedFromPhase = this.phase;
       this.phase = 'paused';
       this.keys.clear();
       this.audio.updateEngine(0, 0, false, false);
     } else if (this.phase === 'paused') {
       this.phase = this.pausedFromPhase;
+      this.focusCanvas();
     }
   }
 
@@ -166,29 +247,61 @@ export class Game {
       this.renderer.setSize(w, h);
     });
 
-    window.addEventListener('keydown', (e) => {
+    const canvas = this.renderer.domElement;
+
+    canvas.addEventListener('pointerdown', () => {
+      this.focusCanvas();
+    });
+
+    canvas.addEventListener('keydown', (e) => {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
       this.keys.add(e.code);
 
       if (e.repeat) return;
-      if ((e.code === 'Escape' || e.code === 'KeyP') && (this.phase === 'racing' || this.phase === 'countdown' || this.phase === 'paused')) {
+      const hasPrimaryModifier = e.ctrlKey || e.altKey || e.metaKey;
+      if (hasPrimaryModifier) return;
+
+      if (e.shiftKey && e.code === 'KeyR' && this.phase !== 'menu') {
+        this.startCountdown();
+        return;
+      }
+
+      if (!this.letterShortcutsEnabled || e.shiftKey) return;
+
+      if (e.code === 'KeyP' && (this.phase === 'racing' || this.phase === 'countdown' || this.phase === 'paused')) {
         this.togglePause();
       } else if (e.code === 'KeyC' && this.phase !== 'menu') {
         this.cycleCamera();
-      } else if (e.code === 'KeyR' && this.phase !== 'menu') {
-        this.startCountdown();
       } else if (e.code === 'KeyM') {
         const muted = this.audio.toggleMute();
         this.hud.setMuteState(muted);
-      } else if (e.code === 'Enter' && (this.phase === 'menu' || this.phase === 'finished')) {
-        this.startCountdown();
       }
     });
 
-    window.addEventListener('keyup', (e) => {
+    canvas.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+    });
+
+    canvas.addEventListener('blur', () => {
+      this.keys.clear();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      if (
+        e.code === 'Escape' &&
+        (this.phase === 'racing' || this.phase === 'countdown' || this.phase === 'paused')
+      ) {
+        this.togglePause();
+      } else if (
+        e.code === 'Enter' &&
+        (this.phase === 'menu' || this.phase === 'finished') &&
+        (document.activeElement === document.body || document.activeElement === canvas)
+      ) {
+        this.startCountdown();
+      }
     });
 
     window.addEventListener('blur', () => {
@@ -197,13 +310,15 @@ export class Game {
   }
 
   private readInput(): BoatInput {
+    const allowLetters = this.letterShortcutsEnabled;
+
     let throttle = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) throttle += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 1;
+    if ((allowLetters && this.keys.has('KeyW')) || this.keys.has('ArrowUp')) throttle += 1;
+    if ((allowLetters && this.keys.has('KeyS')) || this.keys.has('ArrowDown')) throttle -= 1;
 
     let steer = 0;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) steer -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer += 1;
+    if ((allowLetters && this.keys.has('KeyA')) || this.keys.has('ArrowLeft')) steer -= 1;
+    if ((allowLetters && this.keys.has('KeyD')) || this.keys.has('ArrowRight')) steer += 1;
 
     const boost =
       this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('Space');
