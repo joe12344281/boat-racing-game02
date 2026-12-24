@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { setHeadingBasis } from './headingMath';
 import { BoatTelemetry } from './types';
 import { OceanWater } from './Water';
 
@@ -96,6 +97,8 @@ export class WaterEffects {
   public readonly points: THREE.Points;
   private cursor = 0;
   private sprayAccumulator = 0;
+  private readonly forwardVec = new THREE.Vector3();
+  private readonly rightVec = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
     // 1. Build wake ribbon mesh
@@ -225,10 +228,11 @@ export class WaterEffects {
 
   public update(dt: number, time: number, telemetry: BoatTelemetry, water: OceanWater): void {
     const speed = telemetry.speedMs;
-    const fx = -Math.sin(telemetry.heading);
-    const fz = -Math.cos(telemetry.heading);
-    const rx = Math.cos(telemetry.heading);
-    const rz = -Math.sin(telemetry.heading);
+    setHeadingBasis(telemetry.heading, this.forwardVec, this.rightVec);
+    const fx = this.forwardVec.x;
+    const fz = this.forwardVec.z;
+    const rx = this.rightVec.x;
+    const rz = this.rightVec.z;
 
     // 1. Update continuous V-wake ribbon samples
     this.wakeSampleTimer += dt;
