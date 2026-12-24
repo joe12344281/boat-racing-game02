@@ -50,6 +50,7 @@ export class HUD {
   private readonly countdownText: HTMLElement;
   private readonly checkpointBanner: HTMLElement;
   private readonly nitroToast: HTMLElement;
+  private readonly contextLostBanner: HTMLElement;
 
   private readonly posEl: HTMLElement;
   private readonly totalRacersEl: HTMLElement;
@@ -103,6 +104,7 @@ export class HUD {
     this.countdownText = document.getElementById('countdown-text')!;
     this.checkpointBanner = document.getElementById('checkpoint-banner')!;
     this.nitroToast = document.getElementById('nitro-toast')!;
+    this.contextLostBanner = document.getElementById('context-lost-banner')!;
 
     this.posEl = document.getElementById('hud-position')!;
     this.totalRacersEl = document.getElementById('hud-total-racers')!;
@@ -186,6 +188,11 @@ export class HUD {
     this.soundOnIcon.classList.toggle('hidden', muted);
     this.soundOffIcon.classList.toggle('hidden', !muted);
     this.pauseMuteBtn.textContent = muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
+  }
+
+  public setContextLost(lost: boolean): void {
+    this.contextLostBanner.hidden = !lost;
+    this.contextLostBanner.classList.toggle('hidden', !lost);
   }
 
   public showBanner(text: string): void {

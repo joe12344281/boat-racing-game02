@@ -220,6 +220,37 @@
         </div>
       </div>
 
+      <!-- WebGL Unavailable Fallback Card -->
+      <div
+        id="webgl-fallback"
+        class="overlay webgl-fallback-overlay hidden"
+        role="alert"
+        aria-live="assertive"
+        hidden
+      >
+        <div class="modal-card webgl-fallback-card">
+          <div class="badge badge-danger mono">GRAPHICS UNAVAILABLE</div>
+          <h2 class="modal-heading">WebGL Unavailable</h2>
+          <p class="webgl-fallback-text">
+            HydroVeloce requires WebGL to render 3D graphics, but your browser could not create a
+            WebGL context. Enable hardware acceleration in your browser settings or try a modern
+            browser, then retry.
+          </p>
+          <button id="btn-webgl-retry" class="primary-btn" type="button">RETRY</button>
+        </div>
+      </div>
+
+      <!-- WebGL Context Lost Status Banner -->
+      <div
+        id="context-lost-banner"
+        class="context-lost-banner hidden"
+        role="status"
+        aria-live="polite"
+        hidden
+      >
+        Graphics context paused — waiting to restore…
+      </div>
+
       <!-- Countdown Overlay -->
       <div id="countdown-overlay" class="countdown-overlay hidden">
         <div id="countdown-text" class="countdown-text">3</div>
