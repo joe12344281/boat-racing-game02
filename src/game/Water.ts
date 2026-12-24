@@ -183,16 +183,4 @@ export class OceanWater {
     }
     return y;
   }
-
-  public getWaveNormal(x: number, z: number, time: number, target = new THREE.Vector3()): THREE.Vector3 {
-    let dHx = 0;
-    let dHz = 0;
-    for (let i = 0; i < WAVES.length; i++) {
-      const w = WAVES[i];
-      const c = Math.cos((w.dx * x + w.dz * z) * w.freq + time * w.speed);
-      dHx += c * w.amp * w.freq * w.dx;
-      dHz += c * w.amp * w.freq * w.dz;
-    }
-    return target.set(-dHx, 1, -dHz).normalize();
-  }
 }
