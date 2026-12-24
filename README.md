@@ -23,3 +23,10 @@ Then open http://localhost:8080
 - **S / ↓** — brake and reverse
 - **A D / ← →** — steer
 - **R** — restart race
+
+## Screenshots
+
+![Start line](screenshots/01-start.png)
+![Planing at speed](screenshots/02-planing.png)
+![Hard turn](screenshots/03-turning.png)
+![Cruising the course](screenshots/04-cruising.png)
