@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HydroVeloce — 3D Speedboat Racing</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Cpath d='M6 21l10-12 10 12-10-4-10 4z' fill='%2300E5FF'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <div id="canvas-container"></div>
+
+      <!-- Apex Wake 4-Corner Racing HUD (hidden in menu) -->
+      <div id="hud" class="hud hidden">
+        <!-- Top Row: Telemetry Card (left) + Minimap Card (right) -->
+        <div class="hud-top">
+          <!-- Top-Left: Telemetry Card -->
+          <div class="hud-card telemetry-card">
+            <div class="telemetry-header">
+              <div class="telemetry-group">
+                <span class="mono-label label-cyan">POS</span>
+                <span class="pos-ordinal" id="hud-position">1st</span>
+                <span class="mono-muted" id="hud-total-racers">/ 3</span>
+              </div>
+              <div class="telemetry-group">
+                <span class="mono-label label-muted">LAP</span>
+                <span class="lap-counter mono" id="hud-lap"
+                  >1<span class="lap-total"> / 3</span></span
+                >
+              </div>
+            </div>
+
+            <div class="telemetry-timer-row">
+              <span class="race-timer mono" id="hud-time">00:00.00</span>
+              <span class="split-pill split-ahead mono" id="hud-split-delta">+0.00s</span>
+            </div>
+
+            <div class="telemetry-gate-row mono">
+              <div class="telemetry-meta-item">
+                <span class="best-label">GATES</span>
+                <span class="gate-value" id="hud-gates">0 / 12</span>
+              </div>
+              <div class="telemetry-meta-item">
+                <span class="best-label">NEXT</span>
+                <span class="next-gate-value" id="hud-next-gate-dist">110m</span>
+              </div>
+            </div>
+
+            <div class="telemetry-best-row mono">
+              <span class="best-label">BEST</span>
+              <span class="best-value" id="hud-best-lap">--:--.--</span>
+            </div>
+          </div>
+
+          <!-- Top-Right: Minimap & Pause Card -->
+          <div class="hud-card minimap-card">
+            <div class="minimap-header">
+              <span class="mono-label label-muted">COURSE</span>
+              <button
+                id="btn-pause"
+                class="pause-btn"
+                type="button"
+                aria-label="Pause Race"
+                title="Pause / Resume (Esc or P)"
+              >
+                <svg
+                  id="icon-pause"
+                  class="pause-icon"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+                  <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+                </svg>
+                <svg
+                  id="icon-play"
+                  class="pause-icon hidden"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <polygon points="7,5 19,12 7,19"></polygon>
+                </svg>
+              </button>
+            </div>
+            <canvas id="minimap-canvas" width="124" height="124"></canvas>
+          </div>
+        </div>
+
+        <!-- Subtle Checkpoint / Lap Toast -->
+        <div id="checkpoint-banner" class="checkpoint-banner hidden">GATE 1 / 12</div>
+
+        <!-- Skill-based Nitro Reward Toast -->
+        <div id="nitro-toast" class="nitro-toast hidden">CLEAN GATE +15% NITRO</div>
+
+        <!-- Bottom Row: Controls Bar (left) + Speedometer Cluster (right) -->
+        <div class="hud-bottom">
+          <!-- Bottom-Left: Controls Bar + Compact Utility Toggles -->
+          <div class="bottom-left-cluster">
+            <div class="hud-card controls-bar">
+              <div class="control-pill">
+                <kbd class="kbd-cyan">W/S</kbd>
+                <span>Throttle</span>
+              </div>
+              <div class="pill-divider"></div>
+              <div class="control-pill">
+                <kbd class="kbd-cyan">A/D</kbd>
+                <span>Steer</span>
+              </div>
+              <div class="pill-divider"></div>
+              <div class="control-pill">
+                <kbd class="kbd-amber">Shift</kbd>
+                <span>Boost</span>
+              </div>
+              <div class="pill-divider"></div>
+              <div class="control-pill">
+                <kbd class="kbd-slate">R</kbd>
+                <span>Reset</span>
+              </div>
+            </div>
+
+            <div class="hud-card utility-bar">
+              <button
+                id="btn-camera"
+                class="utility-btn"
+                type="button"
+                aria-label="Switch Camera"
+                title="Switch Camera (C)"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M23 7l-7 5 7 5V7z"></path>
+                  <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+                </svg>
+                <span class="utility-key mono">C</span>
+              </button>
+              <div class="pill-divider"></div>
+              <button
+                id="btn-mute"
+                class="utility-btn"
+                type="button"
+                aria-label="Toggle Audio"
+                title="Toggle Audio (M)"
+              >
+                <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <line x1="23" y1="9" x2="17" y2="15"></line>
+                  <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
+                <span class="utility-key mono">M</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Bottom-Right: Speedometer Cluster -->
+          <div class="hud-card speed-card">
+            <div class="speed-arc-wrap">
+              <svg class="speed-arc-svg" viewBox="0 0 180 100" fill="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="rpmArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#00E5FF"></stop>
+                    <stop offset="70%" stop-color="#00E5FF"></stop>
+                    <stop offset="100%" stop-color="#FFB800"></stop>
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M 18 90 A 72 72 0 0 1 162 90"
+                  stroke="rgba(255, 255, 255, 0.12)"
+                  stroke-width="10"
+                  stroke-linecap="round"
+                ></path>
+                <path
+                  id="hud-speed-arc"
+                  d="M 18 90 A 72 72 0 0 1 162 90"
+                  stroke="url(#rpmArcGrad)"
+                  stroke-width="10"
+                  stroke-linecap="round"
+                ></path>
+              </svg>
+              <div class="speed-readout">
+                <span id="hud-speed" class="speed-number mono">0</span>
+                <span class="speed-unit mono">KTS</span>
+              </div>
+            </div>
+
+            <div class="boost-section">
+              <div class="boost-header mono">
+                <span class="mono-label label-muted">BOOST</span>
+                <span id="hud-boost-pct" class="boost-pct">100%</span>
+              </div>
+              <div id="hud-boost-segments" class="boost-segments" aria-label="Boost charge">
+                <div class="boost-seg"></div>
+                <div class="boost-seg"></div>
+                <div class="boost-seg"></div>
+                <div class="boost-seg"></div>
+                <div class="boost-seg"></div>
+                <div class="boost-seg"></div>
+                <div class="boost-seg"></div>
+                <div class="boost-seg"></div>
+                <div class="boost-seg"></div>
+                <div class="boost-seg"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Countdown Overlay -->
+      <div id="countdown-overlay" class="countdown-overlay hidden">
+        <div id="countdown-text" class="countdown-text">3</div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="pause-overlay" class="overlay hidden">
+        <div class="modal-card pause-card">
+          <div class="badge mono">RACE PAUSED</div>
+          <h2 class="modal-heading">PAUSED</h2>
+          <div class="pause-meta mono">
+            <span>LAP <strong id="pause-lap">1 / 3</strong></span>
+            <span class="meta-sep">•</span>
+            <span>TIME <strong id="pause-time">00:00.00</strong></span>
+          </div>
+
+          <div class="pause-toggles">
+            <button id="btn-pause-camera" class="secondary-btn mono" type="button">
+              CAMERA: CHASE
+            </button>
+            <button id="btn-pause-mute" class="secondary-btn mono" type="button">
+              AUDIO: ON
+            </button>
+          </div>
+
+          <div class="modal-actions">
+            <button id="btn-resume" class="primary-btn" type="button">RESUME RACE</button>
+            <button id="btn-pause-restart" class="ghost-btn" type="button">RESTART RACE</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Start Menu Overlay -->
+      <div id="menu-overlay" class="overlay">
+        <div class="modal-card menu-card">
+          <div class="badge mono">APEX WAKE // OFFSHORE GP</div>
+          <h1 class="game-title">HYDRO<span>VELOCE</span></h1>
+          <p class="game-subtitle">
+            High-speed 3D offshore speedboat racing with dynamic ocean waves, 4-point buoyancy physics, and nitro boost.
+          </p>
+
+          <div class="controls-grid">
+            <div class="control-item">
+              <div class="keys"><kbd class="kbd-cyan">W/S</kbd> <span class="key-or">/</span> <kbd class="kbd-cyan">↑↓</kbd></div>
+              <span>Throttle &amp; Reverse</span>
+            </div>
+            <div class="control-item">
+              <div class="keys"><kbd class="kbd-cyan">A/D</kbd> <span class="key-or">/</span> <kbd class="kbd-cyan">←→</kbd></div>
+              <span>Steer &amp; Carve</span>
+            </div>
+            <div class="control-item">
+              <div class="keys"><kbd class="kbd-amber">Shift</kbd> <span class="key-or">/</span> <kbd class="kbd-amber">Space</kbd></div>
+              <span>Nitro Boost</span>
+            </div>
+            <div class="control-item">
+              <div class="keys"><kbd class="kbd-slate">C</kbd> <kbd class="kbd-slate">M</kbd> <kbd class="kbd-slate">Esc</kbd></div>
+              <span>Camera / Audio / Pause</span>
+            </div>
+          </div>
+
+          <div class="how-to-play">
+            <div class="mono-label label-cyan">HOW TO PLAY</div>
+            <p class="how-to-play-text">
+              Follow the blue arrow. Pass between the red and green buoys. Clear all 12 gates each lap. Finish 3 laps ahead of 2 rivals.
+            </p>
+            <p class="how-to-play-text how-to-play-nitro">
+              Earn nitro from clean gate passes, tight high-speed turns, and wave jumps.
+            </p>
+          </div>
+
+          <div class="difficulty-selector" role="group" aria-label="Rival difficulty">
+            <span class="mono-label label-muted">RIVAL DIFFICULTY</span>
+            <div class="difficulty-toggle">
+              <button
+                id="btn-diff-normal"
+                class="diff-btn is-active mono"
+                type="button"
+                aria-pressed="true"
+              >
+                Normal
+              </button>
+              <button
+                id="btn-diff-hard"
+                class="diff-btn mono"
+                type="button"
+                aria-pressed="false"
+              >
+                Hard
+              </button>
+            </div>
+          </div>
+
+          <button id="btn-start" class="primary-btn" type="button">START RACE</button>
+        </div>
+      </div>
+
+      <!-- Finish Overlay -->
+      <div id="finish-overlay" class="overlay hidden">
+        <div class="modal-card finish-card">
+          <div class="badge mono" id="finish-badge">RACE COMPLETE</div>
+          <h2 class="finish-title" id="finish-position">1st Place</h2>
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="mono-label label-muted">TOTAL TIME</span>
+              <span class="stat-val mono" id="finish-time">00:00.00</span>
+            </div>
+            <div class="stat-box">
+              <span class="mono-label label-cyan">BEST LAP</span>
+              <span class="stat-val stat-val-cyan mono" id="finish-best-lap">00:00.00</span>
+            </div>
+            <div class="stat-box">
+              <span class="mono-label label-amber">TOP SPEED</span>
+              <span class="stat-val stat-val-amber mono" id="finish-top-speed">0 KTS</span>
+            </div>
+          </div>
+          <button id="btn-play-again" class="primary-btn" type="button">RACE AGAIN</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
