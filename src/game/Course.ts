@@ -29,6 +29,9 @@ export class RaceCourse {
   public startHeading = 0;
 
   private readonly guideArrow: THREE.Group;
+  private readonly activeBeaconBeam: THREE.Group;
+  private readonly beaconInnerMat: THREE.MeshBasicMaterial;
+  private readonly beaconOuterMat: THREE.MeshBasicMaterial;
   private readonly rivals: RivalBoat[] = [];
   private readonly courseLength: number;
   private readonly curveSamples: THREE.Vector3[] = [];
@@ -94,7 +97,6 @@ export class RaceCourse {
       scene.add(beacon);
 
       this.checkpoints.push({
-        index: i,
         center,
         tangent,
         right,
@@ -118,6 +120,13 @@ export class RaceCourse {
     // 3D Floating Next-Checkpoint Chevron indicator above the boat
     this.guideArrow = this.createGuideArrow();
     scene.add(this.guideArrow);
+
+    // Tall vertical amber light beacon above the active checkpoint gate (>= 24 m tall)
+    const beamAssets = this.createActiveBeaconBeam();
+    this.activeBeaconBeam = beamAssets.group;
+    this.beaconInnerMat = beamAssets.innerMat;
+    this.beaconOuterMat = beamAssets.outerMat;
+    scene.add(this.activeBeaconBeam);
 
     // Spawn 2 AI rival speedboats on the starting grid
     const defaultSpeeds = DIFFICULTY_RIVAL_SPEEDS[this.difficulty];
@@ -267,6 +276,65 @@ export class RaceCourse {
     return group;
   }
 
+  private createActiveBeaconBeam(): {
+    group: THREE.Group;
+    innerMat: THREE.MeshBasicMaterial;
+    outerMat: THREE.MeshBasicMaterial;
+  } {
+    const group = new THREE.Group();
+
+    // Vertical fade alpha texture (bright at base, fading smoothly to transparent at top)
+    const gradCanvas = document.createElement('canvas');
+    gradCanvas.width = 1;
+    gradCanvas.height = 64;
+    const gCtx = gradCanvas.getContext('2d');
+    if (gCtx) {
+      const grad = gCtx.createLinearGradient(0, 0, 0, 64);
+      grad.addColorStop(0.0, 'rgb(0, 0, 0)');
+      grad.addColorStop(0.28, 'rgb(90, 90, 90)');
+      grad.addColorStop(0.7, 'rgb(215, 215, 215)');
+      grad.addColorStop(0.92, 'rgb(255, 255, 255)');
+      grad.addColorStop(1.0, 'rgb(180, 180, 180)');
+      gCtx.fillStyle = grad;
+      gCtx.fillRect(0, 0, 1, 64);
+    }
+    const alphaTex = new THREE.CanvasTexture(gradCanvas);
+    alphaTex.wrapS = THREE.ClampToEdgeWrapping;
+    alphaTex.wrapT = THREE.ClampToEdgeWrapping;
+
+    const innerGeo = new THREE.CylinderGeometry(0.45, 1.25, 24, 16, 1, true);
+    innerGeo.translate(0, 12, 0);
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0.56,
+      alphaMap: alphaTex,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    const innerBeam = new THREE.Mesh(innerGeo, innerMat);
+    innerBeam.renderOrder = 2;
+    group.add(innerBeam);
+
+    const outerGeo = new THREE.CylinderGeometry(1.35, 2.75, 26, 16, 1, true);
+    outerGeo.translate(0, 13, 0);
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: 0xffb800,
+      transparent: true,
+      opacity: 0.28,
+      alphaMap: alphaTex,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    const outerBeam = new THREE.Mesh(outerGeo, outerMat);
+    outerBeam.renderOrder = 1;
+    group.add(outerBeam);
+
+    return { group, innerMat, outerMat };
+  }
+
   public reset(): void {
     this.currentLap = 1;
     this.nextCheckpointIndex = 1;
@@ -302,6 +370,16 @@ export class RaceCourse {
         gate.beacon.rotation.z = time * 1.5;
       }
     }
+
+    // Animate tall vertical amber light beacon at the active checkpoint gate
+    const activeGate = this.checkpoints[this.nextCheckpointIndex];
+    const activeWaterY = water.getWaveHeight(activeGate.center.x, activeGate.center.z, time);
+    this.activeBeaconBeam.position.set(activeGate.center.x, activeWaterY - 0.2, activeGate.center.z);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 3.2);
+    this.beaconInnerMat.opacity = 0.48 + pulse * 0.16;
+    this.beaconOuterMat.opacity = 0.22 + pulse * 0.1;
+    const beamScale = 1 + pulse * 0.08;
+    this.activeBeaconBeam.scale.set(beamScale, 1, beamScale);
 
     // Update 3D guidance chevron above player boat pointing to the next gate
     const targetGate = this.checkpoints[this.nextCheckpointIndex];
@@ -389,13 +467,18 @@ export class RaceCourse {
       const mat = this.checkpoints[i].beacon.material as THREE.MeshBasicMaterial;
       if (i === this.nextCheckpointIndex) {
         mat.opacity = 0.92;
-        mat.color.setHex(i === 0 ? 0xfacc15 : 0x38bdf8);
+        mat.color.setHex(i === 0 ? 0xfacc15 : 0xffb800);
         this.checkpoints[i].beacon.scale.setScalar(1.35);
       } else {
         mat.opacity = 0.14;
         mat.color.setHex(0x94a3b8);
         this.checkpoints[i].beacon.scale.setScalar(0.85);
       }
+    }
+
+    const activeGate = this.checkpoints[this.nextCheckpointIndex];
+    if (activeGate) {
+      this.activeBeaconBeam.position.set(activeGate.center.x, 0, activeGate.center.z);
     }
   }
 
