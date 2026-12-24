@@ -110,12 +110,12 @@
           <div class="bottom-left-cluster">
             <div class="hud-card controls-bar">
               <div class="control-pill">
-                <kbd class="kbd-cyan">W/S</kbd>
+                <kbd id="kbd-throttle" class="kbd-cyan">W/S</kbd>
                 <span>Throttle</span>
               </div>
               <div class="pill-divider"></div>
               <div class="control-pill">
-                <kbd class="kbd-cyan">A/D</kbd>
+                <kbd id="kbd-steer" class="kbd-cyan">A/D</kbd>
                 <span>Steer</span>
               </div>
               <div class="pill-divider"></div>
@@ -125,7 +125,7 @@
               </div>
               <div class="pill-divider"></div>
               <div class="control-pill">
-                <kbd class="kbd-slate">R</kbd>
+                <kbd class="kbd-slate">Shift+R</kbd>
                 <span>Reset</span>
               </div>
             </div>
@@ -142,7 +142,7 @@
                   <path d="M23 7l-7 5 7 5V7z"></path>
                   <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
                 </svg>
-                <span class="utility-key mono">C</span>
+                <span id="key-camera" class="utility-key mono">C</span>
               </button>
               <div class="pill-divider"></div>
               <button
@@ -162,7 +162,32 @@
                   <line x1="23" y1="9" x2="17" y2="15"></line>
                   <line x1="17" y1="9" x2="23" y2="15"></line>
                 </svg>
-                <span class="utility-key mono">M</span>
+                <span id="key-mute" class="utility-key mono">M</span>
+              </button>
+              <div class="pill-divider"></div>
+              <button
+                id="btn-letter-shortcuts"
+                class="utility-btn utility-toggle-btn"
+                type="button"
+                aria-pressed="true"
+                aria-label="Toggle single-letter shortcuts"
+                title="Toggle single-letter shortcuts (WASD, C, M, P)"
+              >
+                <span id="letter-shortcuts-label" class="utility-label mono">Letters: ON</span>
+              </button>
+              <div class="pill-divider"></div>
+              <button
+                id="btn-restart"
+                class="utility-btn"
+                type="button"
+                aria-label="Restart Race"
+                title="Restart Race (Shift+R)"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="1 4 1 10 7 10"></polyline>
+                  <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+                </svg>
+                <span id="restart-btn-label" class="utility-label mono">Restart</span>
               </button>
             </div>
           </div>
