@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FOG_FAR, FOG_NEAR } from './config';
 import { IslandCollider } from './types';
 
 const SKY_VERTEX_SHADER = /* glsl */ `
@@ -40,7 +41,8 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
 export class Environment {
   public readonly sunDirection = new THREE.Vector3(0.55, 0.42, -0.72).normalize();
   public readonly fogColor = new THREE.Color(0x9fd6f4);
-  public readonly fogDensity = 0.00145;
+  public readonly fogNear = FOG_NEAR;
+  public readonly fogFar = FOG_FAR;
   public readonly colliders: IslandCollider[] = [];
 
   private readonly skyMesh: THREE.Mesh;
@@ -48,7 +50,7 @@ export class Environment {
   private readonly sunLight: THREE.DirectionalLight;
 
   constructor(scene: THREE.Scene) {
-    scene.fog = new THREE.FogExp2(this.fogColor.getHex(), this.fogDensity);
+    scene.fog = new THREE.Fog(this.fogColor.getHex(), this.fogNear, this.fogFar);
 
     // Sky dome
     const skyGeo = new THREE.SphereGeometry(950, 32, 20);
