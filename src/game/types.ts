@@ -31,7 +31,6 @@ export interface IslandCollider {
 }
 
 export interface CheckpointGate {
-  index: number;
   center: THREE.Vector3;
   tangent: THREE.Vector3;
   right: THREE.Vector3;

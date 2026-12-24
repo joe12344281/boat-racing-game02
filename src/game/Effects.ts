@@ -23,7 +23,6 @@ interface WakeSample {
   rz: number;
   width: number;
   alpha: number;
-  age: number;
 }
 
 function createSoftSprayTexture(): THREE.CanvasTexture {
@@ -245,7 +244,6 @@ export class WaterEffects {
         rz,
         width: 1.55,
         alpha: speedAlpha,
-        age: 0,
       });
 
       if (this.wakeSamples.length > this.maxWakeSamples) {
@@ -253,10 +251,9 @@ export class WaterEffects {
       }
     }
 
-    // Age & expand existing wake samples so the trail fans out naturally in a V
+    // Expand existing wake samples so the trail fans out naturally in a V
     for (let i = 0; i < this.wakeSamples.length; i++) {
       const s = this.wakeSamples[i];
-      s.age += dt;
       s.width += dt * (4.2 + Math.min(speed * 0.06, 2.2));
     }
 
