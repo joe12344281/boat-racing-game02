@@ -4,18 +4,51 @@ import { ARENA_BOUNDARY_RADIUS, BoatTelemetry, CheckpointGate, Difficulty, Minim
 const SPEED_ARC_LENGTH = Math.PI * 72; // Semi-circle path M 18 90 A 72 72 0 0 1 162 90
 const MINIMAP_LOGICAL_SIZE = 124;
 
-function formatTime(seconds: number): string {
+export function formatTime(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
   const hundredths = Math.floor((seconds * 100) % 100);
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
 }
 
-function ordinalLower(rank: number): string {
+export function ordinalLower(rank: number): string {
   if (rank === 1) return '1st';
   if (rank === 2) return '2nd';
   if (rank === 3) return '3rd';
   return `${rank}th`;
+}
+
+const COARSE_BEARINGS = [
+  'ahead',
+  'ahead right',
+  'right',
+  'behind right',
+  'behind',
+  'behind left',
+  'left',
+  'ahead left',
+] as const;
+
+export type CoarseBearing = (typeof COARSE_BEARINGS)[number];
+
+/**
+ * Converts a target world position relative to the boat's position and heading
+ * (where forward is (-sin(heading), 0, -cos(heading)) and right is (cos(heading), 0, -sin(heading)))
+ * into one of eight coarse directional labels.
+ */
+export function relativeBearingLabel(
+  boatPos: { x: number; z: number },
+  boatHeading: number,
+  targetPos: { x: number; z: number }
+): CoarseBearing {
+  const dx = targetPos.x - boatPos.x;
+  const dz = targetPos.z - boatPos.z;
+  const fwdDot = dx * -Math.sin(boatHeading) + dz * -Math.cos(boatHeading);
+  const rightDot = dx * Math.cos(boatHeading) + dz * -Math.sin(boatHeading);
+  const rel = Math.atan2(rightDot, fwdDot);
+  const sector = Math.round(rel / (Math.PI / 4));
+  const idx = ((sector % 8) + 8) % 8;
+  return COARSE_BEARINGS[idx];
 }
 
 function formatSplitDelta(delta: number | null): string {
@@ -57,6 +90,7 @@ export class HUD {
   private readonly lapEl: HTMLElement;
   private readonly gatesEl: HTMLElement;
   private readonly nextGateDistEl: HTMLElement;
+  private readonly nextGateBearingEl: HTMLElement | null;
   private readonly timeEl: HTMLElement;
   private readonly splitDeltaEl: HTMLElement;
   private readonly bestLapEl: HTMLElement;
@@ -93,6 +127,7 @@ export class HUD {
   private bannerTimeout: number | null = null;
   private nitroToastTimeout: number | null = null;
   private lastCountdownShown = '';
+  private lastBearing = '';
   private displayedArcRatio = 0;
 
   constructor(callbacks: HUDCallbacks) {
@@ -111,6 +146,7 @@ export class HUD {
     this.lapEl = document.getElementById('hud-lap')!;
     this.gatesEl = document.getElementById('hud-gates')!;
     this.nextGateDistEl = document.getElementById('hud-next-gate-dist')!;
+    this.nextGateBearingEl = document.getElementById('hud-next-gate-bearing');
     this.timeEl = document.getElementById('hud-time')!;
     this.splitDeltaEl = document.getElementById('hud-split-delta')!;
     this.bestLapEl = document.getElementById('hud-best-lap')!;
@@ -263,6 +299,14 @@ export class HUD {
     this.lapEl.innerHTML = `${race.lap}<span class="lap-total"> / ${race.totalLaps}</span>`;
     this.gatesEl.textContent = `${race.checkpoint} / ${race.totalCheckpoints}`;
     this.nextGateDistEl.textContent = `${Math.round(race.nextGateDistance)}m`;
+    const nextGate = checkpoints[nextCheckpointIndex];
+    if (this.nextGateBearingEl && nextGate) {
+      const bearing = relativeBearingLabel(telemetry.position, telemetry.heading, nextGate.center);
+      if (bearing !== this.lastBearing) {
+        this.lastBearing = bearing;
+        this.nextGateBearingEl.textContent = bearing;
+      }
+    }
     this.timeEl.textContent = formatTime(race.raceTime);
     this.bestLapEl.textContent = race.bestLapTime !== null ? formatTime(race.bestLapTime) : '--:--.--';
 
