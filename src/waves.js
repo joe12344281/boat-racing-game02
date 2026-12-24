@@ -1,4 +1,4 @@
-const G = 9.8;
+import { GRAVITY } from './config.js';
 
 const DEFINITIONS = [
   { dir: [1.0, 0.25], amplitude: 0.85, wavelength: 32.0, speed: 1.0, steepness: 0.55 },
@@ -16,7 +16,7 @@ export const WAVES = DEFINITIONS.map((w, i) => {
     dz: w.dir[1] / len,
     amplitude: w.amplitude,
     k,
-    omega: Math.sqrt(G * k) * w.speed,
+    omega: Math.sqrt(GRAVITY * k) * w.speed,
     q: w.steepness,
     phase: i * 1.7,
   };

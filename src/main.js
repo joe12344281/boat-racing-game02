@@ -5,6 +5,7 @@ import { Boat } from './boat.js';
 import { Track } from './track.js';
 import { Effects } from './effects.js';
 import { waterHeight } from './waves.js';
+import { LANDING_IMPACT_THRESHOLD } from './config.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -190,7 +191,7 @@ renderer.setAnimationLoop(() => {
     accumulator -= STEP;
   }
 
-  if (boat.landingImpact > 1.2) app.shake = Math.min(0.6, boat.landingImpact * 0.04);
+  if (boat.landingImpact > LANDING_IMPACT_THRESHOLD) app.shake = Math.min(0.6, boat.landingImpact * 0.04);
 
   water.update(app.elapsed, boat.position);
   sky.update(camera);

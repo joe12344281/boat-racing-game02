@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GRAVITY } from './config.js';
 import { waterHeight } from './waves.js';
 
 const MAX_THRUST_ACCEL = 4.6;
@@ -135,7 +136,7 @@ export class Boat {
       this.velocity.y = (this.position.y - prevY) / dt;
       if (hs > 14 && this.position.y > targetY + 0.6) this.airborne = true;
     } else {
-      this.velocity.y -= 9.8 * dt;
+      this.velocity.y -= GRAVITY * dt;
       this.position.y += this.velocity.y * dt;
       if (this.position.y <= targetY && this.velocity.y < 0) {
         this.airborne = false;

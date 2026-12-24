@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GRAVITY, LANDING_IMPACT_THRESHOLD } from './config.js';
 import { waterHeight } from './waves.js';
 
 function makeMaterial(color) {
@@ -110,7 +111,7 @@ class ParticlePool {
 
 export class Effects {
   constructor(scene) {
-    this.spray = new ParticlePool(scene, 1400, { color: 0xeaf4ff, gravity: 9.8, alpha: 0.85 });
+    this.spray = new ParticlePool(scene, 1400, { color: 0xeaf4ff, gravity: GRAVITY, alpha: 0.85 });
     this.foam = new ParticlePool(scene, 900, { color: 0xffffff, followWater: true, grow: 1.2, alpha: 0.38 });
     this.sprayAcc = 0;
     this.foamAcc = 0;
@@ -183,7 +184,7 @@ export class Effects {
       }
     }
 
-    if (boat.landingImpact > 1.2) {
+    if (boat.landingImpact > LANDING_IMPACT_THRESHOLD) {
       const n = Math.min(140, Math.floor(boat.landingImpact * 10));
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2;
