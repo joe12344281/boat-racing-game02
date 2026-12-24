@@ -71,7 +71,11 @@ function message(text, seconds = 2.5) {
   }
 }
 
+let countdownTimer = 0;
 function restartRace() {
+  clearTimeout(countdownTimer);
+  countdownTimer = 0;
+  setHudText('countdown', countdownEl, '');
   boat.reset();
   track.reset();
   app.state = 'countdown';
@@ -128,19 +132,42 @@ function updateCamera(dt) {
   app.shake *= Math.exp(-dt * 3);
 }
 
+const hudCache = {
+  speed: null,
+  lap: null,
+  time: null,
+  best: null,
+  cp: null,
+  arrowTransform: null,
+  arrowDisplay: null,
+  countdown: null,
+};
+
+function setHudText(key, el, value) {
+  if (hudCache[key] === value) return;
+  hudCache[key] = value;
+  el.textContent = value;
+}
+
+function setHudStyle(key, el, prop, value) {
+  if (hudCache[key] === value) return;
+  hudCache[key] = value;
+  el.style[prop] = value;
+}
+
 function updateHud() {
-  speedEl.textContent = String(Math.round(boat.speed * 3.6));
-  lapEl.textContent = `Lap ${Math.min(track.lap, track.totalLaps)}/${track.totalLaps}`;
+  setHudText('speed', speedEl, String(Math.round(boat.speed * 3.6)));
+  setHudText('lap', lapEl, `Lap ${Math.min(track.lap, track.totalLaps)}/${track.totalLaps}`);
   const shown = app.state === 'countdown' ? 0 : app.state === 'racing' ? app.elapsed - app.lapStart : app.elapsed - app.raceStart;
-  timeEl.textContent = formatTime(shown);
-  bestEl.textContent = bestLap ? `Best ${formatTime(bestLap)}` : '';
+  setHudText('time', timeEl, formatTime(shown));
+  setHudText('best', bestEl, bestLap ? `Best ${formatTime(bestLap)}` : '');
   const cp = track.current;
   const dx = cp.x - boat.position.x;
   const dz = cp.y - boat.position.z;
-  cpEl.textContent = `Buoy ${track.next + 1}/${track.points.length} · ${Math.round(Math.hypot(dx, dz))} m`;
+  setHudText('cp', cpEl, `Buoy ${track.next + 1}/${track.points.length} · ${Math.round(Math.hypot(dx, dz))} m`);
   const rel = Math.atan2(dx, dz) - boat.yaw;
-  arrowEl.style.transform = `rotate(${-rel}rad)`;
-  arrowEl.style.display = app.state === 'finished' ? 'none' : 'block';
+  setHudStyle('arrowTransform', arrowEl, 'transform', `rotate(${-rel}rad)`);
+  setHudStyle('arrowDisplay', arrowEl, 'display', app.state === 'finished' ? 'none' : 'block');
 }
 
 function onResize() {
@@ -167,12 +194,14 @@ renderer.setAnimationLoop(() => {
       app.state = 'racing';
       app.raceStart = app.elapsed;
       app.lapStart = app.elapsed;
-      countdownEl.textContent = 'GO!';
-      setTimeout(() => {
-        countdownEl.textContent = '';
+      setHudText('countdown', countdownEl, 'GO!');
+      clearTimeout(countdownTimer);
+      countdownTimer = setTimeout(() => {
+        countdownTimer = 0;
+        setHudText('countdown', countdownEl, '');
       }, 800);
     } else {
-      countdownEl.textContent = String(Math.ceil(app.countdown));
+      setHudText('countdown', countdownEl, String(Math.ceil(app.countdown)));
     }
   }
 
