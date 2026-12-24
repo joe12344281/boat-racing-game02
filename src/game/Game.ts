@@ -5,7 +5,15 @@ import { WaterEffects } from './Effects';
 import { Environment } from './Environment';
 import { HUD } from './HUD';
 import { Speedboat } from './Speedboat';
-import { BoatInput, CameraMode, Difficulty, GamePhase, RaceSnapshot } from './types';
+import {
+  BOUNDARY_WARNING_ENTER_RADIUS,
+  BOUNDARY_WARNING_EXIT_RADIUS,
+  BoatInput,
+  CameraMode,
+  Difficulty,
+  GamePhase,
+  RaceSnapshot,
+} from './types';
 import { OceanWater } from './Water';
 
 export class Game {
@@ -45,6 +53,7 @@ export class Game {
   private airborneTimer = 0;
   private wasAirborne = false;
   private waveJumpCooldown = 0;
+  private isBoundaryWarningActive = false;
 
   private readonly camCurrentPos = new THREE.Vector3();
   private readonly camCurrentLook = new THREE.Vector3();
@@ -119,6 +128,7 @@ export class Game {
     this.airborneTimer = 0;
     this.wasAirborne = false;
     this.waveJumpCooldown = 0;
+    this.isBoundaryWarningActive = false;
 
     // Snap camera immediately behind boat so there's no sweeping jump
     const fwd = this.boat.getForwardVector(this.tempVecA);
@@ -309,6 +319,8 @@ export class Game {
         topSpeedKnots: this.boat.topSpeedKnots,
         countdownValue: '',
         cameraMode: this.cameraMode,
+        showBoundaryWarning: false,
+        elapsedTime: this.elapsedTime,
       };
       const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);
       this.hud.update(
@@ -380,6 +392,13 @@ export class Game {
 
     // Skill-based nitro rewards: tight high-speed turns & wave jumps
     if (this.phase === 'racing') {
+      const radialDist = Math.hypot(telemetry.position.x, telemetry.position.z);
+      if (!this.isBoundaryWarningActive && radialDist > BOUNDARY_WARNING_ENTER_RADIUS) {
+        this.isBoundaryWarningActive = true;
+      } else if (this.isBoundaryWarningActive && radialDist < BOUNDARY_WARNING_EXIT_RADIUS) {
+        this.isBoundaryWarningActive = false;
+      }
+
       this.carveCooldown = Math.max(0, this.carveCooldown - dt);
       this.waveJumpCooldown = Math.max(0, this.waveJumpCooldown - dt);
 
@@ -487,6 +506,8 @@ export class Game {
       topSpeedKnots: this.boat.topSpeedKnots,
       countdownValue,
       cameraMode: this.cameraMode,
+      showBoundaryWarning: this.phase === 'racing' && this.isBoundaryWarningActive,
+      elapsedTime: this.elapsedTime,
     };
 
     const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);
