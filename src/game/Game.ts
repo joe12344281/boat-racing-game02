@@ -9,7 +9,9 @@ import {
 import { RaceCourse } from './Course';
 import { WaterEffects } from './Effects';
 import { Environment } from './Environment';
+import { GhostBoat, GhostRecorder } from './GhostBoat';
 import { formatTime, HUD, ordinalLower } from './HUD';
+import { MEDAL_TARGETS, RecordsStore } from './Records';
 import { Speedboat } from './Speedboat';
 import {
   BOUNDARY_WARNING_ENTER_RADIUS,
@@ -18,6 +20,7 @@ import {
   CameraMode,
   Difficulty,
   GamePhase,
+  MedalTier,
   ObstacleCollider,
   ObstacleKind,
   RaceSnapshot,
@@ -37,6 +40,9 @@ export class Game {
   private readonly audio: SoundEngine;
   private readonly hud: HUD;
   private readonly announcer: Announcer;
+  private readonly records: RecordsStore;
+  private readonly ghostBoat: GhostBoat;
+  private readonly ghostRecorder: GhostRecorder;
   private readonly courseOutline: THREE.Vector3[];
   private readonly allObstacles: ObstacleCollider[];
   private readonly collisionContact = createCollisionContact();
@@ -58,6 +64,14 @@ export class Game {
   private splitDelta: number | null = null;
   private currentLapSplits: number[] = [];
   private referenceLapSplits: number[] | null = null;
+  private preRaceBestLap: number | null = null;
+  private preRaceBestRace: number | null = null;
+  private runBestLapTime: number | null = null;
+  private runSetNewBestLap = false;
+  private runBestLapDelta: number | null = null;
+  private runEarnedMedal: MedalTier = 'none';
+  private runSetNewBestRace = false;
+  private runBestRaceDelta: number | null = null;
   private lastTelemetry: ReturnType<Speedboat['update']> | null = null;
 
   // Skill-based nitro reward trackers & cooldowns
@@ -122,6 +136,9 @@ export class Game {
     this.allObstacles = [...this.environment.colliders, ...this.course.obstacleColliders];
     this.audio = new SoundEngine();
     this.announcer = new Announcer();
+    this.records = new RecordsStore();
+    this.ghostBoat = new GhostBoat(this.scene);
+    this.ghostRecorder = new GhostRecorder();
 
     this.hud = new HUD({
       onStart: () => this.startCountdown(),
@@ -129,7 +146,9 @@ export class Game {
       onTogglePause: () => this.togglePause(),
       onToggleCamera: () => this.cycleCamera(),
       onToggleMute: () => this.audio.toggleMute(),
-      onSelectDifficulty: (difficulty: Difficulty) => this.course.setDifficulty(difficulty),
+      onSelectDifficulty: (difficulty: Difficulty) => this.selectDifficulty(difficulty),
+      onToggleGhost: () => this.toggleGhost(),
+      onClearRecords: () => this.clearRecords(),
     });
 
     this.resetBoatToStart();
@@ -139,16 +158,108 @@ export class Game {
     this.startLoop();
   }
 
+  private selectDifficulty(difficulty: Difficulty): void {
+    this.course.setDifficulty(difficulty);
+    this.syncRecordsToActiveDifficulty();
+  }
+
+  private toggleGhost(): boolean {
+    const enabled = !this.records.isGhostEnabled();
+    this.records.setGhostEnabled(enabled);
+    this.ghostBoat.setEnabled(enabled);
+    this.syncMenuRecords();
+    return enabled;
+  }
+
+  private clearRecords(): void {
+    this.records.clearAll();
+    this.syncRecordsToActiveDifficulty();
+    this.announcer.announceStatus('Saved records cleared', { bypassThrottle: true });
+  }
+
+  private syncRecordsToActiveDifficulty(): void {
+    const difficulty = this.course.getDifficulty();
+    const rec = this.records.getRecord(difficulty);
+    this.bestLapTime = rec.bestLapTime;
+    this.referenceLapSplits = rec.bestLapSplits ? [...rec.bestLapSplits] : null;
+    this.ghostBoat.setRecording(rec.ghost);
+    this.ghostBoat.setEnabled(this.records.isGhostEnabled());
+    this.syncMenuRecords();
+  }
+
+  private syncMenuRecords(): void {
+    const difficulty = this.course.getDifficulty();
+    const rec = this.records.getRecord(difficulty);
+    this.hud.updateMenuRecords({
+      difficulty,
+      bestLapTime: rec.bestLapTime,
+      bestRaceTime: rec.bestRaceTime,
+      bestMedal: rec.bestMedal,
+      medalTargets: MEDAL_TARGETS[difficulty],
+      ghostEnabled: this.records.isGhostEnabled(),
+      hasGhost: rec.ghost !== null && rec.ghost.samples.length >= 2,
+      hasAnyRecords: this.records.hasAnyRecords(),
+    });
+  }
+
+  private buildSnapshot(telemetry: ReturnType<Speedboat['update']>, countdownValue: string): RaceSnapshot {
+    const difficulty = this.course.getDifficulty();
+    const rec = this.records.getRecord(difficulty);
+    return {
+      phase: this.phase,
+      difficulty,
+      lap: this.course.currentLap,
+      totalLaps: this.course.totalLaps,
+      checkpoint: this.course.passedCountThisLap,
+      totalCheckpoints: this.course.checkpoints.length,
+      nextGateDistance: this.course.getDistanceToNextGate(telemetry.position),
+      positionRank: this.course.getPlayerRank(telemetry.position),
+      totalRacers: this.course.getTotalRacers(),
+      raceTime: this.raceTime,
+      bestLapTime: this.bestLapTime,
+      bestRaceTime: rec.bestRaceTime,
+      bestMedal: rec.bestMedal,
+      splitDelta: this.splitDelta,
+      topSpeedKnots: this.boat.topSpeedKnots,
+      countdownValue,
+      cameraMode: this.cameraMode,
+      showBoundaryWarning: this.phase === 'racing' && this.isBoundaryWarningActive,
+      elapsedTime: this.elapsedTime,
+      ghostEnabled: this.records.isGhostEnabled(),
+      hasGhost: this.ghostBoat.hasRecording(),
+      runBestLapTime: this.runBestLapTime,
+      isNewBestLap: this.runSetNewBestLap,
+      bestLapDelta: this.runBestLapDelta,
+      isNewBestRace: this.runSetNewBestRace,
+      bestRaceDelta: this.runBestRaceDelta,
+      earnedMedal: this.runEarnedMedal,
+    };
+  }
+
   private resetBoatToStart(): void {
     this.boat.reset(this.course.startPosition, this.course.startHeading);
     this.course.reset();
     this.effects.clear();
     this.raceTime = 0;
     this.lapStartTime = 0;
-    this.bestLapTime = null;
     this.splitDelta = null;
     this.currentLapSplits = [];
-    this.referenceLapSplits = null;
+    this.syncRecordsToActiveDifficulty();
+
+    const difficulty = this.course.getDifficulty();
+    const rec = this.records.getRecord(difficulty);
+    this.preRaceBestLap = rec.bestLapTime;
+    this.preRaceBestRace = rec.bestRaceTime;
+    this.runBestLapTime = null;
+    this.runSetNewBestLap = false;
+    this.runBestLapDelta = null;
+    this.runEarnedMedal = 'none';
+    this.runSetNewBestRace = false;
+    this.runBestRaceDelta = null;
+
+    this.ghostRecorder.reset();
+    this.ghostBoat.reset();
+
     this.carveTimer = 0;
     this.carveCooldown = 0;
     this.airborneTimer = 0;
@@ -538,6 +649,7 @@ export class Game {
 
     // When paused, freeze simulation & timers while keeping rendering and HUD responsive
     if (this.phase === 'paused') {
+      this.ghostBoat.update(this.raceTime - this.lapStartTime, this.phase, 0);
       this.renderer.render(this.scene, this.camera);
       const telemetry = this.lastTelemetry ?? {
         speedMs: 0,
@@ -550,24 +662,7 @@ export class Game {
         heading: this.boat.heading,
         position: this.boat.position,
       };
-      const snapshot: RaceSnapshot = {
-        phase: this.phase,
-        lap: this.course.currentLap,
-        totalLaps: this.course.totalLaps,
-        checkpoint: this.course.passedCountThisLap,
-        totalCheckpoints: this.course.checkpoints.length,
-        nextGateDistance: this.course.getDistanceToNextGate(telemetry.position),
-        positionRank: this.course.getPlayerRank(telemetry.position),
-        totalRacers: this.course.getTotalRacers(),
-        raceTime: this.raceTime,
-        bestLapTime: this.bestLapTime,
-        splitDelta: this.splitDelta,
-        topSpeedKnots: this.boat.topSpeedKnots,
-        countdownValue: '',
-        cameraMode: this.cameraMode,
-        showBoundaryWarning: false,
-        elapsedTime: this.elapsedTime,
-      };
+      const snapshot = this.buildSnapshot(telemetry, '');
       const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);
       this.hud.update(
         snapshot,
@@ -602,6 +697,14 @@ export class Game {
           this.announcer.announceAssertive('GO!');
           this.phase = 'racing';
           this.lapStartTime = 0;
+          this.ghostRecorder.startLap(
+            this.boat.position.x,
+            this.boat.position.y,
+            this.boat.position.z,
+            this.boat.heading,
+            this.boat.pitch,
+            this.boat.roll
+          );
           this.hud.showBanner('GO! FULL THROTTLE!');
         }
       }
@@ -626,6 +729,23 @@ export class Game {
 
     const telemetry = this.boat.refreshTelemetry();
     this.lastTelemetry = telemetry;
+
+    if (this.phase === 'racing') {
+      this.ghostRecorder.sample(
+        this.raceTime - this.lapStartTime,
+        this.boat.position.x,
+        this.boat.position.y,
+        this.boat.position.z,
+        this.boat.heading,
+        this.boat.pitch,
+        this.boat.roll
+      );
+    }
+    this.ghostBoat.update(
+      this.phase === 'racing' ? this.raceTime - this.lapStartTime : 0,
+      this.phase,
+      dt
+    );
 
     // Update ocean & environment centered on the boat
     this.water.update(this.elapsedTime, telemetry.position.x, telemetry.position.z);
@@ -693,13 +813,40 @@ export class Game {
 
       if (progress.raceFinished) {
         const lapDur = lapElapsed;
+        const difficulty = this.course.getDifficulty();
         if (this.bestLapTime !== null) {
           this.splitDelta = lapDur - this.bestLapTime;
         }
-        if (this.bestLapTime === null || lapDur < this.bestLapTime) {
+        const completedSplits = [...this.currentLapSplits, lapDur];
+        const ghostSamples = this.ghostRecorder.finishLap(
+          lapDur,
+          this.boat.position.x,
+          this.boat.position.y,
+          this.boat.position.z,
+          this.boat.heading,
+          this.boat.pitch,
+          this.boat.roll
+        );
+
+        this.runBestLapTime =
+          this.runBestLapTime === null ? lapDur : Math.min(this.runBestLapTime, lapDur);
+        const lapResult = this.records.recordLap(difficulty, lapDur, completedSplits, ghostSamples);
+        if (lapResult.isNewBestLap) {
           this.bestLapTime = lapDur;
-          this.referenceLapSplits = [...this.currentLapSplits, lapDur];
+          this.referenceLapSplits = completedSplits;
+          this.ghostBoat.setRecording(this.records.getRecord(difficulty).ghost);
+          this.runSetNewBestLap = true;
         }
+        this.runBestLapDelta =
+          this.preRaceBestLap !== null ? this.runBestLapTime - this.preRaceBestLap : null;
+
+        const raceResult = this.records.recordRaceFinish(difficulty, this.raceTime);
+        this.runEarnedMedal = raceResult.earnedMedal;
+        this.runSetNewBestRace = raceResult.isNewBestRace;
+        this.runBestRaceDelta =
+          this.preRaceBestRace !== null ? this.raceTime - this.preRaceBestRace : null;
+        this.syncMenuRecords();
+
         this.phase = 'finished';
         this.hud.clearTouchInput();
         this.audio.playFinish();
@@ -710,6 +857,7 @@ export class Game {
         );
       } else if (progress.lapCompleted) {
         const lapDur = lapElapsed;
+        const difficulty = this.course.getDifficulty();
         this.lapStartTime = this.raceTime;
         if (this.bestLapTime !== null) {
           this.splitDelta = lapDur - this.bestLapTime;
@@ -717,11 +865,39 @@ export class Game {
           this.splitDelta = 0;
         }
         const completedSplits = [...this.currentLapSplits, lapDur];
-        if (this.bestLapTime === null || lapDur < this.bestLapTime) {
+        const ghostSamples = this.ghostRecorder.finishLap(
+          lapDur,
+          this.boat.position.x,
+          this.boat.position.y,
+          this.boat.position.z,
+          this.boat.heading,
+          this.boat.pitch,
+          this.boat.roll
+        );
+
+        this.runBestLapTime =
+          this.runBestLapTime === null ? lapDur : Math.min(this.runBestLapTime, lapDur);
+        const lapResult = this.records.recordLap(difficulty, lapDur, completedSplits, ghostSamples);
+        if (lapResult.isNewBestLap) {
           this.bestLapTime = lapDur;
           this.referenceLapSplits = completedSplits;
+          this.ghostBoat.setRecording(this.records.getRecord(difficulty).ghost);
+          this.runSetNewBestLap = true;
+          this.hud.showNitroToast(`NEW BEST LAP ${formatTime(lapDur)}`);
         }
+        this.runBestLapDelta =
+          this.preRaceBestLap !== null ? this.runBestLapTime - this.preRaceBestLap : null;
+        this.syncMenuRecords();
+
         this.currentLapSplits = [];
+        this.ghostRecorder.startLap(
+          this.boat.position.x,
+          this.boat.position.y,
+          this.boat.position.z,
+          this.boat.heading,
+          this.boat.pitch,
+          this.boat.roll
+        );
         this.audio.playCheckpoint();
         this.hud.showBanner(`LAP ${this.course.currentLap} / ${this.course.totalLaps}`);
         this.announcer.announceStatus(
@@ -755,24 +931,7 @@ export class Game {
     this.renderer.render(this.scene, this.camera);
 
     // Update HUD & minimap
-    const snapshot: RaceSnapshot = {
-      phase: this.phase,
-      lap: this.course.currentLap,
-      totalLaps: this.course.totalLaps,
-      checkpoint: this.course.passedCountThisLap,
-      totalCheckpoints: this.course.checkpoints.length,
-      nextGateDistance: this.course.getDistanceToNextGate(telemetry.position),
-      positionRank: this.course.getPlayerRank(telemetry.position),
-      totalRacers: this.course.getTotalRacers(),
-      raceTime: this.raceTime,
-      bestLapTime: this.bestLapTime,
-      splitDelta: this.splitDelta,
-      topSpeedKnots: this.boat.topSpeedKnots,
-      countdownValue,
-      cameraMode: this.cameraMode,
-      showBoundaryWarning: this.phase === 'racing' && this.isBoundaryWarningActive,
-      elapsedTime: this.elapsedTime,
-    };
+    const snapshot = this.buildSnapshot(telemetry, countdownValue);
 
     const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);
     this.hud.update(

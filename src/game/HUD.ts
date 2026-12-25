@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { MEDAL_TARGETS } from './Records';
 import {
   ARENA_BOUNDARY_RADIUS,
   BoatInput,
   BoatTelemetry,
   CheckpointGate,
   Difficulty,
+  MedalTier,
+  MenuRecordsSummary,
   MinimapRacer,
   RaceSnapshot,
 } from './types';
@@ -69,6 +72,14 @@ function formatSplitDelta(delta: number | null): string {
   return `${sign}${Math.abs(delta).toFixed(2)}s`;
 }
 
+function applyMedalStyle(el: HTMLElement, medal: MedalTier, label: string): void {
+  el.textContent = label;
+  el.classList.toggle('medal-none', medal === 'none');
+  el.classList.toggle('medal-bronze', medal === 'bronze');
+  el.classList.toggle('medal-silver', medal === 'silver');
+  el.classList.toggle('medal-gold', medal === 'gold');
+}
+
 export interface HUDCallbacks {
   onStart: () => void;
   onRestart: () => void;
@@ -76,6 +87,8 @@ export interface HUDCallbacks {
   onToggleCamera: () => void;
   onToggleMute: () => boolean;
   onSelectDifficulty: (difficulty: Difficulty) => void;
+  onToggleGhost: () => boolean;
+  onClearRecords: () => void;
 }
 
 interface MinimapBounds {
@@ -105,9 +118,21 @@ export class HUD {
   private readonly timeEl: HTMLElement;
   private readonly splitDeltaEl: HTMLElement;
   private readonly bestLapEl: HTMLElement;
+  private readonly ghostIndicatorEl: HTMLElement;
 
   private readonly diffNormalBtn: HTMLButtonElement;
   private readonly diffHardBtn: HTMLButtonElement;
+  private readonly menuBestLapEl: HTMLElement;
+  private readonly menuBestRaceEl: HTMLElement;
+  private readonly menuBestMedalEl: HTMLElement;
+  private readonly menuTargetGoldEl: HTMLElement;
+  private readonly menuTargetSilverEl: HTMLElement;
+  private readonly menuTargetBronzeEl: HTMLElement;
+  private readonly menuGhostBtn: HTMLButtonElement;
+  private readonly clearRecordsBtn: HTMLButtonElement;
+  private readonly clearRecordsConfirmEl: HTMLElement;
+  private readonly clearRecordsYesBtn: HTMLButtonElement;
+  private readonly clearRecordsNoBtn: HTMLButtonElement;
 
   private readonly speedEl: HTMLElement;
   private readonly speedArcEl: SVGPathElement;
@@ -134,14 +159,20 @@ export class HUD {
   private readonly pauseTimeEl: HTMLElement;
   private readonly pauseCameraBtn: HTMLButtonElement;
   private readonly pauseMuteBtn: HTMLButtonElement;
+  private readonly pauseGhostBtn: HTMLButtonElement;
 
   private readonly touchControlButtons = new Map<TouchControlAction, HTMLButtonElement>();
   private readonly activeTouchPointers = new Map<number, TouchControlAction>();
   private readonly touchInput: BoatInput = { throttle: 0, steer: 0, boost: false };
 
+  private readonly finishBadgeEl: HTMLElement;
   private readonly finishPositionEl: HTMLElement;
+  private readonly finishMedalEl: HTMLElement;
+  private readonly finishMedalHintEl: HTMLElement;
   private readonly finishTimeEl: HTMLElement;
+  private readonly finishRaceDeltaEl: HTMLElement;
   private readonly finishBestLapEl: HTMLElement;
+  private readonly finishLapDeltaEl: HTMLElement;
   private readonly finishTopSpeedEl: HTMLElement;
 
   private readonly muteBtn: HTMLButtonElement;
@@ -179,9 +210,21 @@ export class HUD {
     this.timeEl = document.getElementById('hud-time')!;
     this.splitDeltaEl = document.getElementById('hud-split-delta')!;
     this.bestLapEl = document.getElementById('hud-best-lap')!;
+    this.ghostIndicatorEl = document.getElementById('hud-ghost-indicator')!;
 
     this.diffNormalBtn = document.getElementById('btn-diff-normal') as HTMLButtonElement;
     this.diffHardBtn = document.getElementById('btn-diff-hard') as HTMLButtonElement;
+    this.menuBestLapEl = document.getElementById('menu-best-lap')!;
+    this.menuBestRaceEl = document.getElementById('menu-best-race')!;
+    this.menuBestMedalEl = document.getElementById('menu-best-medal')!;
+    this.menuTargetGoldEl = document.getElementById('menu-target-gold')!;
+    this.menuTargetSilverEl = document.getElementById('menu-target-silver')!;
+    this.menuTargetBronzeEl = document.getElementById('menu-target-bronze')!;
+    this.menuGhostBtn = document.getElementById('btn-menu-ghost') as HTMLButtonElement;
+    this.clearRecordsBtn = document.getElementById('btn-clear-records') as HTMLButtonElement;
+    this.clearRecordsConfirmEl = document.getElementById('clear-records-confirm')!;
+    this.clearRecordsYesBtn = document.getElementById('btn-clear-records-yes') as HTMLButtonElement;
+    this.clearRecordsNoBtn = document.getElementById('btn-clear-records-no') as HTMLButtonElement;
 
     this.speedEl = document.getElementById('hud-speed')!;
     this.speedArcEl = document.getElementById('hud-speed-arc') as unknown as SVGPathElement;
@@ -214,10 +257,16 @@ export class HUD {
     this.pauseTimeEl = document.getElementById('pause-time')!;
     this.pauseCameraBtn = document.getElementById('btn-pause-camera') as HTMLButtonElement;
     this.pauseMuteBtn = document.getElementById('btn-pause-mute') as HTMLButtonElement;
+    this.pauseGhostBtn = document.getElementById('btn-pause-ghost') as HTMLButtonElement;
 
+    this.finishBadgeEl = document.getElementById('finish-badge')!;
     this.finishPositionEl = document.getElementById('finish-position')!;
+    this.finishMedalEl = document.getElementById('finish-medal')!;
+    this.finishMedalHintEl = document.getElementById('finish-medal-hint')!;
     this.finishTimeEl = document.getElementById('finish-time')!;
+    this.finishRaceDeltaEl = document.getElementById('finish-race-delta')!;
     this.finishBestLapEl = document.getElementById('finish-best-lap')!;
+    this.finishLapDeltaEl = document.getElementById('finish-lap-delta')!;
     this.finishTopSpeedEl = document.getElementById('finish-top-speed')!;
 
     this.muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
@@ -251,6 +300,27 @@ export class HUD {
     };
     this.muteBtn.addEventListener('click', handleMuteToggle);
     this.pauseMuteBtn.addEventListener('click', handleMuteToggle);
+
+    const handleGhostToggle = () => {
+      const enabled = callbacks.onToggleGhost();
+      this.setGhostState(enabled);
+    };
+    this.menuGhostBtn.addEventListener('click', handleGhostToggle);
+    this.pauseGhostBtn.addEventListener('click', handleGhostToggle);
+
+    this.clearRecordsBtn.addEventListener('click', () => {
+      this.clearRecordsBtn.classList.add('hidden');
+      this.clearRecordsConfirmEl.classList.remove('hidden');
+    });
+    this.clearRecordsNoBtn.addEventListener('click', () => {
+      this.clearRecordsConfirmEl.classList.add('hidden');
+      this.clearRecordsBtn.classList.remove('hidden');
+    });
+    this.clearRecordsYesBtn.addEventListener('click', () => {
+      this.clearRecordsConfirmEl.classList.add('hidden');
+      this.clearRecordsBtn.classList.remove('hidden');
+      callbacks.onClearRecords();
+    });
 
     const selectDifficulty = (difficulty: Difficulty) => {
       const isHard = difficulty === 'hard';
@@ -388,6 +458,39 @@ export class HUD {
     this.pauseMuteBtn.textContent = muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
   }
 
+  public setGhostState(enabled: boolean): void {
+    const label = enabled ? 'GHOST: ON' : 'GHOST: OFF';
+    this.menuGhostBtn.textContent = label;
+    this.menuGhostBtn.classList.toggle('is-active', enabled);
+    this.menuGhostBtn.setAttribute('aria-pressed', String(enabled));
+
+    this.pauseGhostBtn.textContent = label;
+    this.pauseGhostBtn.classList.toggle('is-active', enabled);
+    this.pauseGhostBtn.setAttribute('aria-pressed', String(enabled));
+  }
+
+  public updateMenuRecords(summary: MenuRecordsSummary): void {
+    this.menuBestLapEl.textContent =
+      summary.bestLapTime !== null ? formatTime(summary.bestLapTime) : '--:--.--';
+    this.menuBestRaceEl.textContent =
+      summary.bestRaceTime !== null ? formatTime(summary.bestRaceTime) : '--:--.--';
+    applyMedalStyle(
+      this.menuBestMedalEl,
+      summary.bestMedal,
+      summary.bestMedal === 'none' ? 'NONE' : summary.bestMedal.toUpperCase()
+    );
+
+    this.menuTargetGoldEl.textContent = formatTime(summary.medalTargets.gold);
+    this.menuTargetSilverEl.textContent = formatTime(summary.medalTargets.silver);
+    this.menuTargetBronzeEl.textContent = formatTime(summary.medalTargets.bronze);
+
+    this.setGhostState(summary.ghostEnabled);
+
+    this.clearRecordsBtn.disabled = !summary.hasAnyRecords;
+    this.clearRecordsConfirmEl.classList.add('hidden');
+    this.clearRecordsBtn.classList.remove('hidden');
+  }
+
   public setContextLost(lost: boolean): void {
     this.contextLostBanner.hidden = !lost;
     this.contextLostBanner.classList.toggle('hidden', !lost);
@@ -482,6 +585,7 @@ export class HUD {
     }
     this.timeEl.textContent = formattedTime;
     this.bestLapEl.textContent = race.bestLapTime !== null ? formatTime(race.bestLapTime) : '--:--.--';
+    this.ghostIndicatorEl.classList.toggle('hidden', !(race.ghostEnabled && race.hasGhost));
 
     this.mobilePosEl.textContent = posText;
     this.mobileLapEl.textContent = `L${race.lap}/${race.totalLaps}`;
@@ -541,14 +645,40 @@ export class HUD {
       this.pauseLapEl.textContent = `${race.lap} / ${race.totalLaps}`;
       this.pauseTimeEl.textContent = formatTime(race.raceTime);
       this.pauseCameraBtn.textContent = `CAMERA: ${race.cameraMode.toUpperCase()}`;
+      this.setGhostState(race.ghostEnabled);
     }
 
     // Finish Overlay summary
     if (isFinished) {
+      const hasNewPB = race.isNewBestRace || race.isNewBestLap;
+      this.finishBadgeEl.textContent = hasNewPB ? 'NEW PERSONAL BEST' : 'RACE COMPLETE';
       this.finishPositionEl.textContent = `${ordinalLower(race.positionRank)} Place`;
+
+      const medalLabel =
+        race.earnedMedal === 'none' ? 'NO MEDAL' : `${race.earnedMedal.toUpperCase()} MEDAL`;
+      applyMedalStyle(this.finishMedalEl, race.earnedMedal, medalLabel);
+
+      const targets = MEDAL_TARGETS[race.difficulty];
+      if (race.earnedMedal === 'gold') {
+        this.finishMedalHintEl.classList.add('hidden');
+      } else {
+        const nextTierLabel =
+          race.earnedMedal === 'silver'
+            ? `GOLD < ${formatTime(targets.gold)}`
+            : race.earnedMedal === 'bronze'
+              ? `SILVER < ${formatTime(targets.silver)}`
+              : `BRONZE < ${formatTime(targets.bronze)}`;
+        this.finishMedalHintEl.textContent = `NEXT: ${nextTierLabel}`;
+        this.finishMedalHintEl.classList.remove('hidden');
+      }
+
       this.finishTimeEl.textContent = formatTime(race.raceTime);
-      this.finishBestLapEl.textContent =
-        race.bestLapTime !== null ? formatTime(race.bestLapTime) : formatTime(race.raceTime);
+      this.updateFinishDelta(this.finishRaceDeltaEl, race.isNewBestRace, race.bestRaceDelta);
+
+      const displayedLap = race.runBestLapTime ?? race.bestLapTime ?? race.raceTime;
+      this.finishBestLapEl.textContent = formatTime(displayedLap);
+      this.updateFinishDelta(this.finishLapDeltaEl, race.isNewBestLap, race.bestLapDelta);
+
       this.finishTopSpeedEl.textContent = `${Math.round(race.topSpeedKnots)} KTS`;
     }
 
@@ -560,6 +690,20 @@ export class HUD {
       race.elapsedTime,
       race.showBoundaryWarning
     );
+  }
+
+  private updateFinishDelta(el: HTMLElement, isNewPB: boolean, delta: number | null): void {
+    if (isNewPB) {
+      el.textContent = delta !== null ? `NEW PB ${formatSplitDelta(delta)}` : 'NEW PB';
+      el.classList.remove('hidden', 'stat-delta-slower');
+      el.classList.add('stat-delta-pb');
+    } else if (delta !== null) {
+      el.textContent = `${formatSplitDelta(delta)} vs PB`;
+      el.classList.remove('hidden', 'stat-delta-pb');
+      el.classList.add('stat-delta-slower');
+    } else {
+      el.classList.add('hidden');
+    }
   }
 
   private ensureMinimapBounds(): MinimapBounds {
