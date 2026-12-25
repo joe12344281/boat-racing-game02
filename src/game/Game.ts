@@ -43,6 +43,7 @@ export class Game {
   private isContextLost = false;
   private countdownTimer = 0;
   private lastCountdownStep = -1;
+  private goBannerTimer = 0;
   private raceTime = 0;
   private lapStartTime = 0;
   private bestLapTime: number | null = null;
@@ -126,6 +127,7 @@ export class Game {
     this.boat.reset(this.course.startPosition, this.course.startHeading);
     this.course.reset();
     this.effects.clear();
+    this.goBannerTimer = 0;
     this.raceTime = 0;
     this.lapStartTime = 0;
     this.bestLapTime = null;
@@ -414,10 +416,10 @@ export class Game {
           this.audio.playBeep(false);
           this.announcer.announceAssertive(String(step));
         }
-      } else if (this.countdownTimer > -0.45) {
-        countdownValue = 'GO!';
+      } else {
         if (this.lastCountdownStep !== 0) {
           this.lastCountdownStep = 0;
+          this.goBannerTimer = 0.65;
           this.audio.playBeep(true);
           this.announcer.announceAssertive('GO!');
           this.phase = 'racing';
@@ -429,6 +431,12 @@ export class Game {
 
     if (this.phase === 'racing') {
       this.raceTime += dt;
+      if (this.goBannerTimer > 0) {
+        this.goBannerTimer = Math.max(0, this.goBannerTimer - dt);
+        if (this.goBannerTimer > 0) {
+          countdownValue = 'GO!';
+        }
+      }
     }
 
     const input = this.readInput();
