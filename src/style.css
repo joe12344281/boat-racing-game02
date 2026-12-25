@@ -876,6 +876,28 @@ kbd {
   gap: 10px;
 }
 
+#btn-pause-reduced-motion {
+  grid-column: 1 / -1;
+}
+
+.menu-motion-controls {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.motion-toggle-btn.is-active {
+  background: rgba(0, 229, 255, 0.16);
+  border-color: rgba(0, 229, 255, 0.5);
+  color: var(--accent-cyan-soft);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
 .modal-actions {
   width: 100%;
   display: flex;
@@ -1450,6 +1472,9 @@ kbd {
   .countdown-text {
     font-size: 86px;
   }
+  .menu-motion-controls {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Very narrow mobile viewports (e.g. 320px width) */
@@ -1578,4 +1603,63 @@ kbd {
   .pill-divider {
     background: CanvasText;
   }
+}
+
+/* Reduced Motion support (WCAG 2.2 SC 2.3.3 & Technique C39) */
+@media (prefers-reduced-motion: reduce) {
+  .checkpoint-banner,
+  .nitro-toast,
+  .boundary-warning,
+  .countdown-text {
+    animation: none;
+  }
+
+  .primary-btn,
+  .secondary-btn,
+  .ghost-btn,
+  .diff-btn,
+  .pause-btn,
+  .utility-btn,
+  .mobile-action-btn,
+  .touch-btn,
+  .boost-seg,
+  .mobile-boost-fill {
+    transition: none;
+  }
+
+  .primary-btn:hover,
+  .primary-btn:active,
+  .pause-btn:active,
+  .mobile-action-btn:active,
+  .touch-btn.is-pressed {
+    transform: none;
+  }
+}
+
+[data-reduced-motion="true"] .checkpoint-banner,
+[data-reduced-motion="true"] .nitro-toast,
+[data-reduced-motion="true"] .boundary-warning,
+[data-reduced-motion="true"] .countdown-text {
+  animation: none;
+}
+
+[data-reduced-motion="true"] .primary-btn,
+[data-reduced-motion="true"] .secondary-btn,
+[data-reduced-motion="true"] .ghost-btn,
+[data-reduced-motion="true"] .diff-btn,
+[data-reduced-motion="true"] .pause-btn,
+[data-reduced-motion="true"] .utility-btn,
+[data-reduced-motion="true"] .mobile-action-btn,
+[data-reduced-motion="true"] .touch-btn,
+[data-reduced-motion="true"] .boost-seg,
+[data-reduced-motion="true"] .mobile-boost-fill {
+  transition: none;
+}
+
+[data-reduced-motion="true"] .primary-btn:hover,
+[data-reduced-motion="true"] .primary-btn:active,
+[data-reduced-motion="true"] .pause-btn:active,
+[data-reduced-motion="true"] .mobile-action-btn:active,
+[data-reduced-motion="true"] .touch-btn.is-pressed {
+  transform: none;
 }

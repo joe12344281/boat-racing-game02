@@ -5,6 +5,7 @@ import { RaceCourse } from './Course';
 import { WaterEffects } from './Effects';
 import { Environment } from './Environment';
 import { formatTime, HUD, ordinalLower } from './HUD';
+import { MotionPreferences } from './MotionPreferences';
 import { Speedboat } from './Speedboat';
 import {
   BOUNDARY_WARNING_ENTER_RADIUS,
@@ -30,10 +31,13 @@ export class Game {
   private readonly audio: SoundEngine;
   private readonly hud: HUD;
   private readonly announcer: Announcer;
+  private readonly motionPreferences: MotionPreferences;
   private readonly courseOutline: THREE.Vector3[];
 
   private phase: GamePhase = 'menu';
   private pausedFromPhase: 'countdown' | 'racing' = 'racing';
+  private menuBackgroundPaused = false;
+  private menuBackgroundUserToggled = false;
   private cameraMode: CameraMode = 'chase';
   private keys = new Set<string>();
 
@@ -105,6 +109,8 @@ export class Game {
     this.courseOutline = this.course.getCourseOutlinePoints();
     this.audio = new SoundEngine();
     this.announcer = new Announcer();
+    this.motionPreferences = new MotionPreferences();
+    this.menuBackgroundPaused = this.motionPreferences.isReducedMotion();
 
     this.hud = new HUD({
       onStart: () => this.startCountdown(),
@@ -113,13 +119,33 @@ export class Game {
       onToggleCamera: () => this.cycleCamera(),
       onToggleMute: () => this.audio.toggleMute(),
       onSelectDifficulty: (difficulty: Difficulty) => this.course.setDifficulty(difficulty),
+      onToggleMenuBackgroundPause: () => this.toggleMenuBackgroundPause(),
+      onToggleReducedMotion: () => this.toggleReducedMotion(),
+    });
+
+    this.hud.setMenuBackgroundPausedState(this.menuBackgroundPaused);
+    this.hud.setReducedMotionState(this.motionPreferences.isReducedMotion());
+
+    this.motionPreferences.subscribe((reduced) => {
+      this.hud.setReducedMotionState(reduced);
+      if (this.phase === 'menu' && !this.menuBackgroundUserToggled) {
+        this.setMenuBackgroundPaused(reduced);
+      }
+      if (this.phase === 'paused' && !this.isContextLost) {
+        this.updateCamera(0, this.lastTelemetry?.speedMs ?? 0, false);
+        this.renderer.render(this.scene, this.camera);
+      }
     });
 
     this.resetBoatToStart();
     this.bindEvents();
 
     this.lastFrameMs = performance.now();
-    this.startLoop();
+    if (this.phase === 'menu' && this.menuBackgroundPaused) {
+      this.renderStaticMenuFrame();
+    } else {
+      this.startLoop();
+    }
   }
 
   private resetBoatToStart(): void {
@@ -157,6 +183,67 @@ export class Game {
     this.phase = 'countdown';
     this.countdownTimer = 3.0;
     this.lastCountdownStep = 4;
+    this.lastFrameMs = performance.now();
+    this.startLoop();
+  }
+
+  private setMenuBackgroundPaused(paused: boolean): void {
+    this.menuBackgroundPaused = paused;
+    this.hud.setMenuBackgroundPausedState(paused);
+    if (this.phase !== 'menu') return;
+    if (paused) {
+      this.stopLoop();
+      this.renderStaticMenuFrame();
+    } else {
+      this.lastFrameMs = performance.now();
+      this.startLoop();
+    }
+  }
+
+  public toggleMenuBackgroundPause(): boolean {
+    this.menuBackgroundUserToggled = true;
+    const next = !this.menuBackgroundPaused;
+    this.setMenuBackgroundPaused(next);
+    this.announcer.announceStatus(
+      next ? 'Menu background animation paused' : 'Menu background animation resumed',
+      { bypassThrottle: true }
+    );
+    return next;
+  }
+
+  public toggleReducedMotion(): boolean {
+    const next = this.motionPreferences.toggleReducedMotion();
+    this.hud.setReducedMotionState(next);
+    this.announcer.announceStatus(
+      next ? 'Reduced motion enabled' : 'Reduced motion disabled',
+      { bypassThrottle: true }
+    );
+    return next;
+  }
+
+  private renderStaticMenuFrame(): void {
+    if (this.isContextLost) return;
+    if (!this.lastTelemetry) {
+      const idleInput: BoatInput = { throttle: 0, steer: 0, boost: false };
+      this.lastTelemetry = this.boat.update(
+        0,
+        this.elapsedTime,
+        idleInput,
+        this.water,
+        this.environment.colliders,
+        false,
+        this.motionPreferences.isReducedMotion()
+      );
+      this.water.update(
+        this.elapsedTime,
+        this.lastTelemetry.position.x,
+        this.lastTelemetry.position.z
+      );
+      this.environment.update(0, this.lastTelemetry.position);
+      this.course.update(0, this.elapsedTime, this.water, this.lastTelemetry.position, false);
+    }
+    this.updateCamera(0, 0, false);
+    this.renderer.render(this.scene, this.camera);
   }
 
   public togglePause(): void {
@@ -198,6 +285,9 @@ export class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    if (!this.isContextLost && this.phase === 'menu' && this.menuBackgroundPaused) {
+      this.renderer.render(this.scene, this.camera);
+    }
   };
 
   private cycleCamera(): void {
@@ -213,7 +303,16 @@ export class Game {
 
     window.addEventListener('keydown', (e) => {
       if (this.isContextLost) return;
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+      const isInteractiveTarget =
+        e.target instanceof HTMLButtonElement ||
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLSelectElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLAnchorElement;
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) ||
+        (e.code === 'Space' && (!isInteractiveTarget || this.phase === 'racing'))
+      ) {
         e.preventDefault();
       }
       this.keys.add(e.code);
@@ -228,7 +327,11 @@ export class Game {
       } else if (e.code === 'KeyM') {
         const muted = this.audio.toggleMute();
         this.hud.setMuteState(muted);
-      } else if (e.code === 'Enter' && (this.phase === 'menu' || this.phase === 'finished')) {
+      } else if (
+        e.code === 'Enter' &&
+        !isInteractiveTarget &&
+        (this.phase === 'menu' || this.phase === 'finished')
+      ) {
         this.startCountdown();
       }
     });
@@ -261,7 +364,11 @@ export class Game {
       this.hud.setContextLost(false);
       this.handleResize();
       this.lastFrameMs = performance.now();
-      this.startLoop();
+      if (this.phase === 'menu' && this.menuBackgroundPaused) {
+        this.renderStaticMenuFrame();
+      } else {
+        this.startLoop();
+      }
     });
   }
 
@@ -319,20 +426,31 @@ export class Game {
       baseFov = 58;
     }
 
-    // Dynamic FOV widens with speed and nitro boost
-    const targetFov = baseFov + Math.min(speedMs * 0.25, 11) + (isBoosting ? 7.5 : 0);
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
-    this.camera.updateProjectionMatrix();
+    const reducedMotion = this.motionPreferences.isReducedMotion();
+
+    // Dynamic FOV widens with speed and nitro boost (locked to baseFov when reduced motion is active)
+    if (reducedMotion) {
+      if (this.camera.fov !== baseFov) {
+        this.camera.fov = baseFov;
+        this.camera.updateProjectionMatrix();
+      }
+    } else {
+      const targetFov = baseFov + Math.min(speedMs * 0.25, 11) + (isBoosting ? 7.5 : 0);
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
+      this.camera.updateProjectionMatrix();
+    }
 
     const desiredPos = this.tempVecB
       .copy(this.boat.position)
       .addScaledVector(fwd, -backDist);
     desiredPos.y = Math.max(this.water.getWaveHeight(desiredPos.x, desiredPos.z, this.elapsedTime) + 1.6, this.boat.position.y + height);
 
-    // Subtle high-speed water chop shake
-    const shakeAmp = Math.min(speedMs / 60, 1) * (isBoosting ? 0.14 : 0.05);
-    desiredPos.x += Math.sin(this.elapsedTime * 34) * shakeAmp;
-    desiredPos.y += Math.cos(this.elapsedTime * 41) * shakeAmp;
+    // Subtle high-speed water chop shake (skipped when reduced motion is active)
+    if (!reducedMotion) {
+      const shakeAmp = Math.min(speedMs / 60, 1) * (isBoosting ? 0.14 : 0.05);
+      desiredPos.x += Math.sin(this.elapsedTime * 34) * shakeAmp;
+      desiredPos.y += Math.cos(this.elapsedTime * 41) * shakeAmp;
+    }
 
     const desiredLook = new THREE.Vector3()
       .copy(this.boat.position)
@@ -340,8 +458,21 @@ export class Game {
     desiredLook.y = this.boat.position.y + 1.2;
 
     const followLerp = 1 - Math.exp(-7.5 * dt);
-    this.camCurrentPos.lerp(desiredPos, followLerp);
-    this.camCurrentLook.lerp(desiredLook, 1 - Math.exp(-10.5 * dt));
+    if (reducedMotion) {
+      this.camCurrentPos.x += (desiredPos.x - this.camCurrentPos.x) * followLerp;
+      this.camCurrentPos.z += (desiredPos.z - this.camCurrentPos.z) * followLerp;
+      const verticalLerp = 1 - Math.exp(-2.2 * dt);
+      this.camCurrentPos.y += (desiredPos.y - this.camCurrentPos.y) * verticalLerp;
+
+      const lookLerp = 1 - Math.exp(-10.5 * dt);
+      const lookYLerp = 1 - Math.exp(-2.5 * dt);
+      this.camCurrentLook.x += (desiredLook.x - this.camCurrentLook.x) * lookLerp;
+      this.camCurrentLook.z += (desiredLook.z - this.camCurrentLook.z) * lookLerp;
+      this.camCurrentLook.y += (desiredLook.y - this.camCurrentLook.y) * lookYLerp;
+    } else {
+      this.camCurrentPos.lerp(desiredPos, followLerp);
+      this.camCurrentLook.lerp(desiredLook, 1 - Math.exp(-10.5 * dt));
+    }
 
     this.camera.position.copy(this.camCurrentPos);
     this.camera.lookAt(this.camCurrentLook);
@@ -350,6 +481,10 @@ export class Game {
   private loop = (nowMs: number): void => {
     this.rafId = null;
     if (this.isContextLost) return;
+    if (this.phase === 'menu' && this.menuBackgroundPaused) {
+      this.renderStaticMenuFrame();
+      return;
+    }
     this.rafId = requestAnimationFrame(this.loop);
 
     const rawDt = (nowMs - this.lastFrameMs) / 1000;
@@ -440,7 +575,8 @@ export class Game {
       input,
       this.water,
       this.environment.colliders,
-      controlsEnabled
+      controlsEnabled,
+      this.motionPreferences.isReducedMotion()
     );
     this.lastTelemetry = telemetry;
 
