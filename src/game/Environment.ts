@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { ObstacleCollider } from './types';
 
+export interface IslandInfo {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+}
+
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldDir;
   void main() {
@@ -23,17 +29,19 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
 
     vec3 sky = mix(uHorizonColor, uZenithColor, pow(h, 0.55));
 
-    // Warm atmospheric glow around sun
+    // Warm atmospheric glow and HDR sun disc calibrated for ACES Filmic exposure 1.08
     vec3 sunD = normalize(uSunDir);
     float sunAmt = max(dot(dir, sunD), 0.0);
-    sky += vec3(1.0, 0.78, 0.48) * pow(sunAmt, 10.0) * 0.35;
-    sky += vec3(1.0, 0.96, 0.85) * smoothstep(0.9985, 0.9996, sunAmt) * 1.4;
+    sky += vec3(1.0, 0.58, 0.22) * pow(sunAmt, 10.0) * 0.32;
+    sky += vec3(1.0, 0.93, 0.76) * smoothstep(0.9985, 0.9996, sunAmt) * 2.6;
 
-    // Subtle haze band along horizon
+    // Horizon haze band aligned directly with scene fogColor (uHorizonColor)
     float haze = exp(-abs(dir.y) * 11.0);
-    sky = mix(sky, uHorizonColor * 1.06, haze * 0.45);
+    sky = mix(sky, uHorizonColor, haze);
 
     gl_FragColor = vec4(sky, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -42,12 +50,17 @@ export class Environment {
   public readonly fogColor = new THREE.Color(0x9fd6f4);
   public readonly fogDensity = 0.00145;
   public readonly colliders: ObstacleCollider[] = [];
+  public readonly islands: IslandInfo[] = [];
 
+  private readonly scene: THREE.Scene;
   private readonly skyMesh: THREE.Mesh;
   private readonly clouds: THREE.Group[] = [];
   private readonly sunLight: THREE.DirectionalLight;
+  private readonly zenithColor = new THREE.Color(0x1e6eb8);
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
+    this.scene = scene;
     scene.fog = new THREE.FogExp2(this.fogColor.getHex(), this.fogDensity);
 
     // Sky dome
@@ -57,14 +70,18 @@ export class Environment {
       fragmentShader: SKY_FRAGMENT_SHADER,
       side: THREE.BackSide,
       depthWrite: false,
+      toneMapped: true,
       uniforms: {
         uSunDir: { value: this.sunDirection },
-        uHorizonColor: { value: new THREE.Color(0xb7e4fb) },
-        uZenithColor: { value: new THREE.Color(0x1e6eb8) },
+        uHorizonColor: { value: this.fogColor.clone() },
+        uZenithColor: { value: this.zenithColor.clone() },
       },
     });
     this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
     scene.add(this.skyMesh);
+
+    // Procedural sky IBL for metallic and glossy PBR surfaces
+    this.rebuildEnvironmentMap(renderer);
 
     // Lighting
     const hemiLight = new THREE.HemisphereLight(0xbbe6ff, 0x0b3954, 1.05);
@@ -87,6 +104,60 @@ export class Environment {
     // Build coastal islands around and inside the race loop
     this.buildIslands(scene);
     this.buildClouds(scene);
+  }
+
+  public rebuildEnvironmentMap(renderer: THREE.WebGLRenderer): void {
+    if (this.envRenderTarget) {
+      this.envRenderTarget.dispose();
+      this.envRenderTarget = null;
+      this.scene.environment = null;
+    }
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    pmremGenerator.compileCubemapShader();
+
+    const envScene = new THREE.Scene();
+    const envSkyGeo = new THREE.SphereGeometry(50, 24, 16);
+    const envSkyMat = new THREE.ShaderMaterial({
+      vertexShader: SKY_VERTEX_SHADER,
+      fragmentShader: SKY_FRAGMENT_SHADER,
+      side: THREE.BackSide,
+      depthWrite: false,
+      toneMapped: true,
+      uniforms: {
+        uSunDir: { value: this.sunDirection },
+        uHorizonColor: { value: this.fogColor.clone() },
+        uZenithColor: { value: this.zenithColor.clone() },
+      },
+    });
+    const envSkyMesh = new THREE.Mesh(envSkyGeo, envSkyMat);
+    envScene.add(envSkyMesh);
+
+    // Lower hemisphere ocean bounce so metallic undersides reflect deep sea rather than horizon haze
+    const envOceanGeo = new THREE.SphereGeometry(
+      48,
+      24,
+      12,
+      0,
+      Math.PI * 2,
+      Math.PI * 0.5,
+      Math.PI * 0.5
+    );
+    const envOceanMat = new THREE.MeshBasicMaterial({
+      color: 0x0c3d59,
+      side: THREE.BackSide,
+    });
+    const envOceanMesh = new THREE.Mesh(envOceanGeo, envOceanMat);
+    envScene.add(envOceanMesh);
+
+    this.envRenderTarget = pmremGenerator.fromScene(envScene, 0.02);
+    this.scene.environment = this.envRenderTarget.texture;
+
+    envSkyGeo.dispose();
+    envSkyMat.dispose();
+    envOceanGeo.dispose();
+    envOceanMat.dispose();
+    pmremGenerator.dispose();
   }
 
   private buildIslands(scene: THREE.Scene): void {
@@ -172,6 +243,11 @@ export class Environment {
       }
 
       scene.add(group);
+      this.islands.push({
+        x: spec.x,
+        z: spec.z,
+        radius: spec.radius,
+      });
       this.colliders.push({
         x: spec.x,
         z: spec.z,
