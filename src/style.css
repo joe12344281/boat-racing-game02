@@ -537,6 +537,12 @@ kbd {
   border-color: var(--border-divider);
 }
 
+.utility-btn.is-active {
+  background: rgba(0, 229, 255, 0.14);
+  border-color: rgba(0, 229, 255, 0.45);
+  color: var(--accent-cyan-soft);
+}
+
 /* ==========================================================================
    4. Bottom-Right Speedometer Cluster
    ========================================================================== */
@@ -802,7 +808,8 @@ kbd {
   font-size: 12px;
 }
 
-.difficulty-selector {
+.difficulty-selector,
+.quality-selector {
   width: 100%;
   display: flex;
   align-items: center;
@@ -821,8 +828,16 @@ kbd {
   min-width: 168px;
 }
 
-.diff-btn {
-  padding: 6px 12px;
+.quality-toggle {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  min-width: 228px;
+}
+
+.diff-btn,
+.quality-btn {
+  padding: 6px 10px;
   border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
@@ -835,12 +850,14 @@ kbd {
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.diff-btn:hover {
+.diff-btn:hover,
+.quality-btn:hover {
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.08);
 }
 
-.diff-btn.is-active {
+.diff-btn.is-active,
+.quality-btn.is-active {
   background: rgba(0, 229, 255, 0.16);
   border-color: rgba(0, 229, 255, 0.5);
   color: var(--accent-cyan-soft);
@@ -1443,6 +1460,14 @@ kbd {
   .modal-card {
     padding: 20px 18px;
     gap: 12px;
+  }
+  .quality-selector {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .quality-toggle {
+    min-width: 0;
+    width: 100%;
   }
   .game-title {
     font-size: 36px;

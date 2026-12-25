@@ -87,6 +87,8 @@ export class WaterEffects {
   // Airborne spray & rooster-tail droplets
   private readonly particles: SprayParticle[] = [];
   private readonly maxParticles = 320;
+  private particleBudget = this.maxParticles;
+  private sprayRateScale = 1;
   private readonly positions: Float32Array;
   private readonly colors: Float32Array;
   private readonly sizes: Float32Array;
@@ -200,6 +202,21 @@ export class WaterEffects {
     scene.add(this.points);
   }
 
+  public setSprayBudget(maxParticles: number, rateScale: number): void {
+    this.particleBudget = THREE.MathUtils.clamp(Math.floor(maxParticles), 1, this.maxParticles);
+    this.sprayRateScale = Math.max(0, rateScale);
+
+    if (this.activeCount > this.particleBudget) {
+      this.activeCount = this.particleBudget;
+      this.sprayGeo.setDrawRange(0, this.activeCount);
+      this.points.visible = this.activeCount > 0;
+    }
+
+    if (this.overwriteCursor >= this.particleBudget) {
+      this.overwriteCursor = 0;
+    }
+  }
+
   private spawnSpray(
     x: number,
     y: number,
@@ -212,11 +229,11 @@ export class WaterEffects {
     growRate: number
   ): void {
     let slot: number;
-    if (this.activeCount < this.maxParticles) {
+    if (this.activeCount < this.particleBudget) {
       slot = this.activeCount++;
     } else {
       slot = this.overwriteCursor;
-      this.overwriteCursor = (this.overwriteCursor + 1) % this.maxParticles;
+      this.overwriteCursor = (this.overwriteCursor + 1) % this.particleBudget;
     }
 
     const p = this.particles[slot];
@@ -271,7 +288,9 @@ export class WaterEffects {
 
     // 2. Emit airborne rooster tail & carving side spray droplets
     if (speed > 6.5 && !telemetry.isAirborne) {
-      const sprayRate = 18 + speed * 1.1 + (telemetry.isBoosting ? 32 : 0) + Math.abs(telemetry.turnRate) * 20;
+      const sprayRate =
+        (18 + speed * 1.1 + (telemetry.isBoosting ? 32 : 0) + Math.abs(telemetry.turnRate) * 20) *
+        this.sprayRateScale;
       this.sprayAccumulator += dt * sprayRate;
       while (this.sprayAccumulator >= 1) {
         this.sprayAccumulator -= 1;
@@ -423,7 +442,7 @@ export class WaterEffects {
     nz: number
   ): void {
     const clamped = THREE.MathUtils.clamp(intensity, 0.15, 1.0);
-    const count = Math.round(10 + clamped * 18);
+    const count = Math.max(4, Math.round((10 + clamped * 18) * this.sprayRateScale));
     const tx = -nz;
     const tz = nx;
 
