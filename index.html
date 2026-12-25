@@ -121,9 +121,32 @@
           </section>
 
           <!-- Top-Right: Minimap & Pause Card -->
-          <div class="hud-card minimap-card">
+          <div id="minimap-card" class="hud-card minimap-card">
             <div class="minimap-header">
-              <span class="mono-label label-muted">COURSE</span>
+              <span class="mono-label label-muted minimap-title">COURSE</span>
+              <button
+                id="btn-minimap-toggle"
+                class="minimap-toggle-btn mono"
+                type="button"
+                aria-expanded="true"
+                aria-controls="minimap-canvas"
+                aria-label="Collapse course minimap"
+                title="Toggle course minimap"
+              >
+                <span class="minimap-toggle-label">MAP</span>
+                <svg
+                  class="minimap-toggle-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="18 15 12 9 6 15"></polyline>
+                </svg>
+              </button>
               <div class="minimap-actions">
                 <button
                   id="btn-restart"
@@ -455,7 +478,7 @@
             High-speed 3D offshore speedboat racing with dynamic ocean waves, 4-point buoyancy physics, and nitro boost.
           </p>
 
-          <div class="controls-grid">
+          <div class="controls-grid controls-grid-desktop">
             <div class="control-item">
               <div class="keys"><kbd class="kbd-cyan">W/S</kbd> <span class="key-or">/</span> <kbd class="kbd-cyan">↑↓</kbd></div>
               <span>Throttle &amp; Reverse</span>
@@ -471,6 +494,25 @@
             <div class="control-item">
               <div class="keys"><kbd class="kbd-slate">C</kbd> <kbd class="kbd-slate">M</kbd> <kbd class="kbd-slate">Esc</kbd></div>
               <span>Camera / Audio / Pause</span>
+            </div>
+          </div>
+
+          <div class="controls-grid controls-grid-touch">
+            <div class="control-item">
+              <div class="keys"><kbd class="kbd-cyan">LEFT</kbd> <span class="key-or">/</span> <kbd class="kbd-cyan">RIGHT</kbd></div>
+              <span>Steer &amp; Carve</span>
+            </div>
+            <div class="control-item">
+              <div class="keys"><kbd class="kbd-cyan">GAS</kbd> <span class="key-or">/</span> <kbd class="kbd-cyan">BRAKE</kbd></div>
+              <span>Throttle &amp; Reverse</span>
+            </div>
+            <div class="control-item">
+              <div class="keys"><kbd class="kbd-amber">NITRO</kbd></div>
+              <span>Hold for Boost</span>
+            </div>
+            <div class="control-item">
+              <div class="keys"><kbd class="kbd-slate">TOP BAR</kbd></div>
+              <span>Pause / Restart / Map</span>
             </div>
           </div>
 

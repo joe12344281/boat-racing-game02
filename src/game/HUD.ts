@@ -148,9 +148,12 @@ export class HUD {
   private readonly soundOnIcon: Element;
   private readonly soundOffIcon: Element;
 
+  private readonly minimapCard: HTMLElement;
+  private readonly minimapToggleBtn: HTMLButtonElement;
   private readonly minimapCanvas: HTMLCanvasElement;
   private readonly minimapCtx: CanvasRenderingContext2D;
   private minimapBounds: MinimapBounds | null = null;
+  private minimapCollapsed = false;
 
   private bannerTimeout: number | null = null;
   private nitroToastTimeout: number | null = null;
@@ -225,6 +228,8 @@ export class HUD {
     this.soundOffIcon = document.getElementById('icon-sound-off')!;
 
     // High-DPI minimap canvas setup
+    this.minimapCard = document.getElementById('minimap-card')!;
+    this.minimapToggleBtn = document.getElementById('btn-minimap-toggle') as HTMLButtonElement;
     this.minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.minimapCanvas.width = MINIMAP_LOGICAL_SIZE * dpr;
@@ -263,24 +268,47 @@ export class HUD {
     this.diffNormalBtn.addEventListener('click', () => selectDifficulty('normal'));
     this.diffHardBtn.addEventListener('click', () => selectDifficulty('hard'));
 
+    this.minimapToggleBtn.addEventListener('click', () => {
+      this.setMinimapCollapsed(!this.minimapCollapsed);
+    });
+
     this.initTouchControls();
+  }
+
+  private setMinimapCollapsed(collapsed: boolean): void {
+    this.minimapCollapsed = collapsed;
+    this.minimapCard.classList.toggle('is-collapsed', collapsed);
+    this.minimapToggleBtn.setAttribute('aria-expanded', String(!collapsed));
+    this.minimapToggleBtn.setAttribute(
+      'aria-label',
+      collapsed ? 'Expand course minimap' : 'Collapse course minimap'
+    );
   }
 
   private initTouchControls(): void {
     const coarseMedia = window.matchMedia('(pointer: coarse)');
+    const noHoverMedia = window.matchMedia('(hover: none)');
+    const fineMedia = window.matchMedia('(pointer: fine)');
+    const setTouchEnabled = (enabled: boolean) => {
+      this.hudEl.classList.toggle('touch-enabled', enabled);
+      this.menuOverlay.classList.toggle('touch-enabled', enabled);
+    };
     const updateTouchVisibility = () => {
-      const hasTouch = coarseMedia.matches || (navigator.maxTouchPoints ?? 0) > 0;
-      this.hudEl.classList.toggle('touch-enabled', hasTouch);
+      const isTouchPrimary = coarseMedia.matches || noHoverMedia.matches;
+      const hasTouchWithoutFinePointer = (navigator.maxTouchPoints ?? 0) > 0 && !fineMedia.matches;
+      setTouchEnabled(isTouchPrimary || hasTouchWithoutFinePointer);
     };
     updateTouchVisibility();
     coarseMedia.addEventListener?.('change', updateTouchVisibility);
+    noHoverMedia.addEventListener?.('change', updateTouchVisibility);
+    fineMedia.addEventListener?.('change', updateTouchVisibility);
 
     // Also enable touch controls immediately if the user touches the screen on hybrid devices
     window.addEventListener(
       'pointerdown',
       (e) => {
         if (e.pointerType === 'touch') {
-          this.hudEl.classList.add('touch-enabled');
+          setTouchEnabled(true);
         }
       },
       { passive: true }
@@ -304,7 +332,7 @@ export class HUD {
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         if (e.pointerType === 'touch') {
-          this.hudEl.classList.add('touch-enabled');
+          setTouchEnabled(true);
         }
         try {
           btn.setPointerCapture?.(e.pointerId);
@@ -552,14 +580,18 @@ export class HUD {
       this.finishTopSpeedEl.textContent = `${Math.round(race.topSpeedKnots)} KTS`;
     }
 
-    this.drawMinimap(
-      courseOutline,
-      checkpoints,
-      nextCheckpointIndex,
-      racers,
-      race.elapsedTime,
-      race.showBoundaryWarning
-    );
+    const isMinimapCollapsed =
+      this.minimapCollapsed && this.minimapToggleBtn.offsetParent !== null;
+    if (!isMinimapCollapsed) {
+      this.drawMinimap(
+        courseOutline,
+        checkpoints,
+        nextCheckpointIndex,
+        racers,
+        race.elapsedTime,
+        race.showBoundaryWarning
+      );
+    }
   }
 
   private ensureMinimapBounds(): MinimapBounds {
