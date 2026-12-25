@@ -3,6 +3,10 @@ import { BOAT_HALF_LENGTH, BOAT_MASS, BOAT_RADIUS } from './Collision';
 import { ARENA_BOUNDARY_RADIUS, BoatInput, BoatTelemetry, CollisionBody } from './types';
 import { OceanWater } from './Water';
 
+function expLerpFactor(rate: number, dt: number): number {
+  return 1 - Math.exp(-rate * dt);
+}
+
 export interface SpeedboatVisuals {
   root: THREE.Group;
   propellers: THREE.Object3D[];
@@ -271,12 +275,15 @@ export class Speedboat {
     position: this.position,
   };
 
-  // Engine / boost state
+  // Engine / boost & smoothed control state
   public throttle = 0;
   public boostEnergy = 1.0;
   public isBoosting = false;
   public isAirborne = false;
   public topSpeedKnots = 0;
+  private steerInput = 0;
+  private boostBlend = 0;
+  private waterContact = 1.0;
 
   // Tuning constants (1 m/s ≈ 1.94384 knots)
   private readonly maxThrust = 52;
@@ -312,6 +319,9 @@ export class Speedboat {
     this.isBoosting = false;
     this.isAirborne = false;
     this.topSpeedKnots = 0;
+    this.steerInput = 0;
+    this.boostBlend = 0;
+    this.waterContact = 1.0;
     this.syncToCollisionBody();
     this.syncTransform();
     this.refreshTelemetry();
@@ -328,8 +338,18 @@ export class Speedboat {
     const activeSteer = controlsEnabled ? input.steer : 0;
     const wantsBoost = controlsEnabled && input.boost && activeThrottle >= 0;
 
-    // Smooth throttle response
-    this.throttle += (activeThrottle - this.throttle) * Math.min(1, dt * 6.5);
+    // Smooth throttle response (frame-rate independent)
+    const throttleRate = activeThrottle < 0 || activeThrottle * this.throttle < 0 ? 7.5 : 5.5;
+    this.throttle += (activeThrottle - this.throttle) * expLerpFactor(throttleRate, dt);
+
+    // Smooth rudder/steering input to eliminate mechanical step jerks on key taps/releases
+    let steerRate = 8.0;
+    if (activeSteer === 0) {
+      steerRate = 8.5;
+    } else if (Math.sign(activeSteer) !== Math.sign(this.steerInput) && Math.abs(this.steerInput) > 0.05) {
+      steerRate = 11.5;
+    }
+    this.steerInput += (activeSteer - this.steerInput) * expLerpFactor(steerRate, dt);
 
     // Boost energy management (skill-based refill only — no passive regeneration)
     if (wantsBoost && this.boostEnergy > 0.005) {
@@ -338,6 +358,9 @@ export class Speedboat {
     } else {
       this.isBoosting = false;
     }
+    const targetBoostBlend = this.isBoosting ? 1 : 0;
+    const boostRate = this.isBoosting ? 6.5 : 5.0;
+    this.boostBlend += (targetBoostBlend - this.boostBlend) * expLerpFactor(boostRate, dt);
 
     // Forward & right basis vectors in XZ plane
     this.forwardVec.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
@@ -347,11 +370,11 @@ export class Speedboat {
     const forwardSpeed = this.velocity.dot(this.forwardVec);
     const lateralSpeed = this.velocity.dot(this.rightVec);
 
-    // Steering responsiveness scales smoothly with speed (still allows low-speed maneuvering)
+    // Steering responsiveness scales smoothly with speed (cascaded 2nd-order smoothing for fluid yaw)
     const speedFactor = THREE.MathUtils.clamp(Math.abs(forwardSpeed) / 14 + 0.32, 0.32, 1.12);
     const reverseFlip = forwardSpeed < -1.2 ? -1 : 1;
-    const targetAngVel = -activeSteer * this.turnStrength * speedFactor * reverseFlip;
-    this.angularVelocity += (targetAngVel - this.angularVelocity) * Math.min(1, dt * 7.5);
+    const targetAngVel = -this.steerInput * this.turnStrength * speedFactor * reverseFlip;
+    this.angularVelocity += (targetAngVel - this.angularVelocity) * expLerpFactor(6.5, dt);
 
     // Smoothly decay rotational collision kicks so steering & buoyancy feel natural
     this.impactYawRate *= Math.exp(-6.5 * dt);
@@ -367,25 +390,26 @@ export class Speedboat {
     this.forwardVec.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
     this.rightVec.set(Math.cos(this.heading), 0, -Math.sin(this.heading));
 
-    // Thrust & hydrodynamic drag (reduced thrust slightly when airborne off wave crests)
-    const waterContact = this.isAirborne ? 0.35 : 1.0;
+    // Thrust & hydrodynamic drag (smoothly attenuated when cresting waves)
+    const waterContact = this.waterContact;
     let thrust = 0;
     if (this.throttle >= 0) {
       thrust = this.throttle * this.maxThrust * waterContact;
-      if (this.isBoosting) {
-        thrust += this.boostThrust * waterContact;
+      if (this.boostBlend > 0.001) {
+        thrust += this.boostThrust * this.boostBlend * waterContact;
       }
     } else {
       thrust = this.throttle * this.reverseThrust * waterContact;
     }
 
-    // Turning creates subtle water carving drag
-    const turnDrag = Math.abs(activeSteer) * Math.abs(forwardSpeed) * 0.16;
+    // Turning creates smooth water carving drag proportional to rudder deflection
+    const turnDrag = Math.abs(this.steerInput) * Math.abs(forwardSpeed) * 0.14;
     const newForwardSpeed =
       forwardSpeed + (thrust - forwardSpeed * this.linearDrag - Math.sign(forwardSpeed) * turnDrag) * dt;
 
-    // Lateral keel resistance (gives satisfying speedboat drift/carve feel)
-    const grip = this.isAirborne ? 0.8 : this.lateralGrip;
+    // Lateral keel resistance (smoothly transitions with hull water contact)
+    const contactRatio = THREE.MathUtils.clamp((waterContact - 0.35) / 0.65, 0, 1);
+    const grip = THREE.MathUtils.lerp(0.8, this.lateralGrip, contactRatio);
     const newLateralSpeed = lateralSpeed * Math.exp(-grip * dt);
 
     this.velocity
@@ -426,6 +450,9 @@ export class Speedboat {
 
     // Vertical buoyancy spring + gravity (enables jumping off large waves at high speed!)
     const submersion = avgWaterY - this.position.y;
+    const targetWaterContact = THREE.MathUtils.clamp((submersion + 0.42) / 0.45, 0.35, 1.0);
+    this.waterContact += (targetWaterContact - this.waterContact) * expLerpFactor(10.0, dt);
+
     if (submersion > -0.18) {
       this.isAirborne = false;
       const buoyancyForce = submersion * 42.0;
@@ -444,26 +471,28 @@ export class Speedboat {
       this.verticalVelocity = Math.max(0, this.verticalVelocity);
     }
 
-    // Pitch: wave slope + bow lift when accelerating/planing/boosting
+    // Pitch: wave slope + smooth bow lift when accelerating/planing/boosting
     const wavePitch = Math.atan2(hBow - hStern, 5.7);
     const planingPitch =
-      THREE.MathUtils.clamp(newForwardSpeed / 46, 0, 1) * 0.13 +
-      (this.isBoosting ? 0.08 : 0) +
-      Math.max(0, this.throttle) * 0.05;
-    const targetPitch = wavePitch * 0.78 + planingPitch;
-    this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 8.0);
+      THREE.MathUtils.clamp(newForwardSpeed / 46, 0, 1) * 0.12 +
+      this.boostBlend * 0.075 +
+      Math.max(0, this.throttle) * 0.045;
+    const targetPitch = wavePitch * 0.72 + planingPitch;
+    this.pitch += (targetPitch - this.pitch) * expLerpFactor(5.8, dt);
 
-    // Roll: wave tilt + dynamic banking into turns
+    // Roll: wave tilt + fluid dynamic banking coupled to actual turn momentum & rudder
     const waveRoll = Math.atan2(hStbd - hPort, 2.6);
-    const turnBank = -activeSteer * THREE.MathUtils.clamp(Math.abs(newForwardSpeed) / 34, 0, 1) * 0.38;
-    const targetRoll = waveRoll * 0.65 + turnBank;
-    this.roll += (targetRoll - this.roll) * Math.min(1, dt * 7.5);
+    const normalizedTurn = THREE.MathUtils.clamp(-this.angularVelocity / this.turnStrength, -1.15, 1.15);
+    const bankDriver = normalizedTurn * 0.7 + this.steerInput * 0.3;
+    const turnBank = -bankDriver * THREE.MathUtils.clamp(Math.abs(newForwardSpeed) / 34, 0, 1) * 0.36;
+    const targetRoll = waveRoll * 0.58 + turnBank;
+    this.roll += (targetRoll - this.roll) * expLerpFactor(5.5, dt);
 
     this.syncToCollisionBody();
     this.syncTransform();
 
     // Spin propellers proportional to throttle & speed
-    const propSpin = (6 + Math.abs(newForwardSpeed) * 1.4 + (this.isBoosting ? 18 : 0)) * dt;
+    const propSpin = (6 + Math.abs(newForwardSpeed) * 1.4 + this.boostBlend * 18) * dt;
     for (let i = 0; i < this.propellers.length; i++) {
       this.propellers[i].rotation.z += propSpin * (i === 0 ? 1 : -1);
     }
@@ -471,8 +500,8 @@ export class Speedboat {
     // Boost glow animation
     const glowMat = this.boostGlow.material as THREE.MeshBasicMaterial;
     const targetOpacity = this.isBoosting ? 0.72 + Math.sin(time * 38) * 0.14 : 0;
-    glowMat.opacity += (targetOpacity - glowMat.opacity) * Math.min(1, dt * 14);
-    this.boostGlow.scale.set(1, 1, this.isBoosting ? 1.0 + Math.sin(time * 42) * 0.18 : 0.4);
+    glowMat.opacity += (targetOpacity - glowMat.opacity) * expLerpFactor(12.0, dt);
+    this.boostGlow.scale.set(1, 1, 0.4 + this.boostBlend * (0.6 + Math.sin(time * 42) * 0.18));
 
     return this.refreshTelemetry();
   }
