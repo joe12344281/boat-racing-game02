@@ -12,6 +12,7 @@ import {
 type TouchControlAction = 'left' | 'right' | 'throttle' | 'brake' | 'boost';
 
 const SPEED_ARC_LENGTH = Math.PI * 72; // Semi-circle path M 18 90 A 72 72 0 0 1 162 90
+const SPEED_ARC_MAX_KNOTS = 200;
 const MINIMAP_LOGICAL_SIZE = 124;
 
 export function formatTime(seconds: number): string {
@@ -62,7 +63,10 @@ export function relativeBearingLabel(
 }
 
 function formatSplitDelta(delta: number | null): string {
-  if (delta === null || Math.abs(delta) < 0.005) {
+  if (delta === null) {
+    return '--.--';
+  }
+  if (Math.abs(delta) < 0.005) {
     return '+0.00s';
   }
   const sign = delta > 0 ? '+' : '-';
@@ -448,7 +452,8 @@ export class HUD {
     this.mobilePauseBtn.setAttribute('aria-label', isPaused ? 'Resume Race' : 'Pause Race');
 
     // Countdown banner
-    const showCountdown = race.phase === 'countdown' && race.countdownValue !== '';
+    const showCountdown =
+      (race.phase === 'countdown' || race.phase === 'racing') && race.countdownValue !== '';
     this.countdownOverlay.classList.toggle('hidden', !showCountdown);
     if (showCountdown && race.countdownValue !== this.lastCountdownShown) {
       this.lastCountdownShown = race.countdownValue;
@@ -491,17 +496,19 @@ export class HUD {
 
     // Split delta pill
     this.splitDeltaEl.textContent = formatSplitDelta(race.splitDelta);
+    const hasSplit = race.splitDelta !== null;
     const deltaVal = race.splitDelta ?? 0;
-    this.splitDeltaEl.classList.toggle('split-ahead', deltaVal <= 0.005);
-    this.splitDeltaEl.classList.toggle('split-behind', deltaVal > 0.005 && deltaVal < 2.0);
-    this.splitDeltaEl.classList.toggle('split-behind-heavy', deltaVal >= 2.0);
+    this.splitDeltaEl.classList.toggle('split-neutral', !hasSplit);
+    this.splitDeltaEl.classList.toggle('split-ahead', hasSplit && deltaVal <= 0.005);
+    this.splitDeltaEl.classList.toggle('split-behind', hasSplit && deltaVal > 0.005 && deltaVal < 2.0);
+    this.splitDeltaEl.classList.toggle('split-behind-heavy', hasSplit && deltaVal >= 2.0);
 
     // Bottom-right Speedometer Cluster + Mobile Top Bar speed/boost sync
     const speedRounded = String(Math.round(telemetry.speedKnots));
     this.speedEl.textContent = speedRounded;
     this.mobileSpeedEl.textContent = speedRounded;
 
-    const speedRatio = Math.min(Math.max(telemetry.speedKnots / 98, 0), 1);
+    const speedRatio = Math.min(Math.max(telemetry.speedKnots / SPEED_ARC_MAX_KNOTS, 0), 1);
     const throttleBoost = Math.max(0, telemetry.throttle) * 0.06;
     const targetArcRatio = Math.min(Math.max(speedRatio, throttleBoost), 1);
     this.displayedArcRatio += (targetArcRatio - this.displayedArcRatio) * 0.22;
