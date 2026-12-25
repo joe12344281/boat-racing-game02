@@ -105,11 +105,12 @@ export class Game {
       1600
     );
 
-    this.environment = new Environment(this.scene);
+    this.environment = new Environment(this.scene, this.renderer);
     this.water = new OceanWater(
       this.environment.sunDirection,
       this.environment.fogColor,
-      this.environment.fogDensity
+      this.environment.fogDensity,
+      this.environment.islands
     );
     this.scene.add(this.water.mesh);
 
@@ -278,6 +279,7 @@ export class Game {
 
     this.renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.isContextLost = false;
+      this.environment.rebuildEnvironmentMap(this.renderer);
       this.hud.setContextLost(false);
       this.handleResize();
       this.lastFrameMs = performance.now();
@@ -628,7 +630,19 @@ export class Game {
     this.lastTelemetry = telemetry;
 
     // Update ocean & environment centered on the boat
-    this.water.update(this.elapsedTime, telemetry.position.x, telemetry.position.z);
+    const boatWaterY = this.water.getWaveHeight(
+      telemetry.position.x,
+      telemetry.position.z,
+      this.elapsedTime
+    );
+    const boatHeightAboveWater = Math.max(0, telemetry.position.y - boatWaterY - 0.14);
+    this.water.update(
+      this.elapsedTime,
+      telemetry.position.x,
+      telemetry.position.z,
+      telemetry.heading,
+      boatHeightAboveWater
+    );
     this.environment.update(dt, telemetry.position);
     this.effects.update(dt, this.elapsedTime, telemetry, this.water);
 
