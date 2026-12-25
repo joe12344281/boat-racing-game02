@@ -264,6 +264,12 @@ export class Speedboat {
   }
 
   public reset(pos: THREE.Vector3, heading: number): void {
+    this.respawn(pos, heading);
+    this.boostEnergy = 1.0;
+    this.topSpeedKnots = 0;
+  }
+
+  public respawn(pos: THREE.Vector3, heading: number): void {
     this.position.copy(pos);
     this.velocity.set(0, 0, 0);
     this.heading = heading;
@@ -272,10 +278,8 @@ export class Speedboat {
     this.pitch = 0;
     this.roll = 0;
     this.throttle = 0;
-    this.boostEnergy = 1.0;
     this.isBoosting = false;
     this.isAirborne = false;
-    this.topSpeedKnots = 0;
     this.syncTransform();
   }
 

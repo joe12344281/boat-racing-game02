@@ -95,6 +95,8 @@ export class HUD {
   private readonly nitroToast: HTMLElement;
   private readonly contextLostBanner: HTMLElement;
   private readonly boundaryWarning: HTMLElement;
+  private readonly offCourseWarningEl: HTMLElement;
+  private readonly offCourseTitleEl: HTMLElement;
 
   private readonly posEl: HTMLElement;
   private readonly totalRacersEl: HTMLElement;
@@ -169,6 +171,8 @@ export class HUD {
     this.nitroToast = document.getElementById('nitro-toast')!;
     this.contextLostBanner = document.getElementById('context-lost-banner')!;
     this.boundaryWarning = document.getElementById('boundary-warning')!;
+    this.offCourseWarningEl = document.getElementById('off-course-warning')!;
+    this.offCourseTitleEl = document.getElementById('off-course-title')!;
 
     this.posEl = document.getElementById('hud-position')!;
     this.totalRacersEl = document.getElementById('hud-total-racers')!;
@@ -438,6 +442,15 @@ export class HUD {
     this.pauseOverlay.classList.toggle('hidden', !isPaused);
     this.finishOverlay.classList.toggle('hidden', !isFinished);
     this.boundaryWarning.classList.toggle('hidden', isMenu || !race.showBoundaryWarning);
+
+    const showOffCourse = race.phase === 'racing' && race.offCourseWarning !== null;
+    this.offCourseWarningEl.classList.toggle('hidden', !showOffCourse);
+    if (showOffCourse) {
+      const titleText = race.offCourseWarning === 'wrong-way' ? 'WRONG WAY' : 'MISSED GATE';
+      if (this.offCourseTitleEl.textContent !== titleText) {
+        this.offCourseTitleEl.textContent = titleText;
+      }
+    }
 
     // Pause/Play icon toggle
     this.pauseIconEl.classList.toggle('hidden', isPaused);
