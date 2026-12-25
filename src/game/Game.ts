@@ -9,11 +9,11 @@ import { Speedboat } from './Speedboat';
 import {
   BOUNDARY_WARNING_ENTER_RADIUS,
   BOUNDARY_WARNING_EXIT_RADIUS,
-  BoatInput,
-  CameraMode,
-  Difficulty,
-  GamePhase,
-  RaceSnapshot,
+  type BoatInput,
+  type CameraMode,
+  type Difficulty,
+  type GamePhase,
+  type RaceSnapshot,
 } from './types';
 import { OceanWater } from './Water';
 
@@ -76,7 +76,10 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.setAttribute('role', 'application');
-    this.renderer.domElement.setAttribute('aria-label', 'HydroVeloce 3D speedboat racing canvas');
+    this.renderer.domElement.setAttribute(
+      'aria-label',
+      'HydroVeloce 3D speedboat racing canvas',
+    );
     this.renderer.domElement.textContent =
       'Interactive 3D speedboat racing course. Use W/S or Up/Down to throttle, A/D or Left/Right to steer, Shift or Space for nitro boost, R to reset, C to switch camera, M to mute, and Escape or P to pause.';
     container.appendChild(this.renderer.domElement);
@@ -86,14 +89,14 @@ export class Game {
       62,
       container.clientWidth / Math.max(container.clientHeight, 1),
       0.5,
-      1600
+      1600,
     );
 
     this.environment = new Environment(this.scene);
     this.water = new OceanWater(
       this.environment.sunDirection,
       this.environment.fogColor,
-      this.environment.fogDensity
+      this.environment.fogDensity,
     );
     this.scene.add(this.water.mesh);
 
@@ -112,7 +115,8 @@ export class Game {
       onTogglePause: () => this.togglePause(),
       onToggleCamera: () => this.cycleCamera(),
       onToggleMute: () => this.audio.toggleMute(),
-      onSelectDifficulty: (difficulty: Difficulty) => this.course.setDifficulty(difficulty),
+      onSelectDifficulty: (difficulty: Difficulty) =>
+        this.course.setDifficulty(difficulty),
     });
 
     this.resetBoatToStart();
@@ -213,13 +217,22 @@ export class Game {
 
     window.addEventListener('keydown', (e) => {
       if (this.isContextLost) return;
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(
+          e.code,
+        )
+      ) {
         e.preventDefault();
       }
       this.keys.add(e.code);
 
       if (e.repeat) return;
-      if ((e.code === 'Escape' || e.code === 'KeyP') && (this.phase === 'racing' || this.phase === 'countdown' || this.phase === 'paused')) {
+      if (
+        (e.code === 'Escape' || e.code === 'KeyP') &&
+        (this.phase === 'racing' ||
+          this.phase === 'countdown' ||
+          this.phase === 'paused')
+      ) {
         this.togglePause();
       } else if (e.code === 'KeyC' && this.phase !== 'menu') {
         this.cycleCamera();
@@ -228,7 +241,10 @@ export class Game {
       } else if (e.code === 'KeyM') {
         const muted = this.audio.toggleMute();
         this.hud.setMuteState(muted);
-      } else if (e.code === 'Enter' && (this.phase === 'menu' || this.phase === 'finished')) {
+      } else if (
+        e.code === 'Enter' &&
+        (this.phase === 'menu' || this.phase === 'finished')
+      ) {
         this.startCountdown();
       }
     });
@@ -269,12 +285,20 @@ export class Game {
     const touch = this.hud.getTouchInput();
 
     let throttle = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp') || touch.throttle > 0) throttle += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown') || touch.throttle < 0) throttle -= 1;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp') || touch.throttle > 0)
+      throttle += 1;
+    if (
+      this.keys.has('KeyS') ||
+      this.keys.has('ArrowDown') ||
+      touch.throttle < 0
+    )
+      throttle -= 1;
 
     let steer = 0;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft') || touch.steer < 0) steer -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight') || touch.steer > 0) steer += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft') || touch.steer < 0)
+      steer -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight') || touch.steer > 0)
+      steer += 1;
 
     const boost =
       this.keys.has('ShiftLeft') ||
@@ -293,9 +317,13 @@ export class Game {
       this.camera.position.set(
         this.boat.position.x + Math.sin(orbitAngle) * radius,
         this.boat.position.y + 5.2 + Math.sin(this.elapsedTime * 0.7) * 0.5,
-        this.boat.position.z + Math.cos(orbitAngle) * radius
+        this.boat.position.z + Math.cos(orbitAngle) * radius,
       );
-      this.camera.lookAt(this.boat.position.x, this.boat.position.y + 1.0, this.boat.position.z);
+      this.camera.lookAt(
+        this.boat.position.x,
+        this.boat.position.y + 1.0,
+        this.boat.position.z,
+      );
       this.camera.fov = 56;
       this.camera.updateProjectionMatrix();
       return;
@@ -320,14 +348,19 @@ export class Game {
     }
 
     // Dynamic FOV widens with speed and nitro boost
-    const targetFov = baseFov + Math.min(speedMs * 0.25, 11) + (isBoosting ? 7.5 : 0);
+    const targetFov =
+      baseFov + Math.min(speedMs * 0.25, 11) + (isBoosting ? 7.5 : 0);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
 
     const desiredPos = this.tempVecB
       .copy(this.boat.position)
       .addScaledVector(fwd, -backDist);
-    desiredPos.y = Math.max(this.water.getWaveHeight(desiredPos.x, desiredPos.z, this.elapsedTime) + 1.6, this.boat.position.y + height);
+    desiredPos.y = Math.max(
+      this.water.getWaveHeight(desiredPos.x, desiredPos.z, this.elapsedTime) +
+        1.6,
+      this.boat.position.y + height,
+    );
 
     // Subtle high-speed water chop shake
     const shakeAmp = Math.min(speedMs / 60, 1) * (isBoosting ? 0.14 : 0.05);
@@ -388,14 +421,17 @@ export class Game {
         showBoundaryWarning: false,
         elapsedTime: this.elapsedTime,
       };
-      const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);
+      const racers = this.course.getMinimapRacers(
+        telemetry.position,
+        telemetry.heading,
+      );
       this.hud.update(
         snapshot,
         telemetry,
         this.courseOutline,
         this.course.checkpoints,
         this.course.nextCheckpointIndex,
-        racers
+        racers,
       );
       return;
     }
@@ -440,12 +476,16 @@ export class Game {
       input,
       this.water,
       this.environment.colliders,
-      controlsEnabled
+      controlsEnabled,
     );
     this.lastTelemetry = telemetry;
 
     // Update ocean & environment centered on the boat
-    this.water.update(this.elapsedTime, telemetry.position.x, telemetry.position.z);
+    this.water.update(
+      this.elapsedTime,
+      telemetry.position.x,
+      telemetry.position.z,
+    );
     this.environment.update(dt, telemetry.position);
     this.effects.update(dt, this.elapsedTime, telemetry, this.water);
 
@@ -455,15 +495,21 @@ export class Game {
       this.elapsedTime,
       this.water,
       telemetry.position,
-      this.phase === 'racing'
+      this.phase === 'racing',
     );
 
     // Skill-based nitro rewards: tight high-speed turns & wave jumps
     if (this.phase === 'racing') {
       const radialDist = Math.hypot(telemetry.position.x, telemetry.position.z);
-      if (!this.isBoundaryWarningActive && radialDist > BOUNDARY_WARNING_ENTER_RADIUS) {
+      if (
+        !this.isBoundaryWarningActive &&
+        radialDist > BOUNDARY_WARNING_ENTER_RADIUS
+      ) {
         this.isBoundaryWarningActive = true;
-      } else if (this.isBoundaryWarningActive && radialDist < BOUNDARY_WARNING_EXIT_RADIUS) {
+      } else if (
+        this.isBoundaryWarningActive &&
+        radialDist < BOUNDARY_WARNING_EXIT_RADIUS
+      ) {
         this.isBoundaryWarningActive = false;
       }
 
@@ -471,7 +517,11 @@ export class Game {
       this.waveJumpCooldown = Math.max(0, this.waveJumpCooldown - dt);
 
       // 1. Tight turn at high speed (carve drift)
-      if (!telemetry.isAirborne && telemetry.speedMs >= 24 && Math.abs(telemetry.turnRate) >= 1.3) {
+      if (
+        !telemetry.isAirborne &&
+        telemetry.speedMs >= 24 &&
+        Math.abs(telemetry.turnRate) >= 1.3
+      ) {
         this.carveTimer += dt;
         if (this.carveTimer >= 0.7 && this.carveCooldown <= 0) {
           this.boat.addBoostEnergy(0.1);
@@ -523,7 +573,7 @@ export class Game {
         const finishRank = this.course.getPlayerRank(telemetry.position);
         this.announcer.announceStatus(
           `Race finished! ${ordinalLower(finishRank)} place. Total time ${formatTime(this.raceTime)}`,
-          { bypassThrottle: true }
+          { bypassThrottle: true },
         );
       } else if (progress.lapCompleted) {
         const lapDur = lapElapsed;
@@ -540,21 +590,28 @@ export class Game {
         }
         this.currentLapSplits = [];
         this.audio.playCheckpoint();
-        this.hud.showBanner(`LAP ${this.course.currentLap} / ${this.course.totalLaps}`);
+        this.hud.showBanner(
+          `LAP ${this.course.currentLap} / ${this.course.totalLaps}`,
+        );
         this.announcer.announceStatus(
           `Lap ${this.course.currentLap} of ${this.course.totalLaps}. Lap time ${formatTime(lapDur)}`,
-          { bypassThrottle: true }
+          { bypassThrottle: true },
         );
       } else {
         const gateSlot = this.course.passedCountThisLap - 1;
         this.currentLapSplits[gateSlot] = lapElapsed;
-        if (this.referenceLapSplits && this.referenceLapSplits[gateSlot] !== undefined) {
+        if (
+          this.referenceLapSplits &&
+          this.referenceLapSplits[gateSlot] !== undefined
+        ) {
           this.splitDelta = lapElapsed - this.referenceLapSplits[gateSlot];
         }
         this.audio.playCheckpoint();
-        this.hud.showBanner(`GATE ${this.course.passedCountThisLap} / ${this.course.checkpoints.length}`);
+        this.hud.showBanner(
+          `GATE ${this.course.passedCountThisLap} / ${this.course.checkpoints.length}`,
+        );
         this.announcer.announceStatus(
-          `Gate ${this.course.passedCountThisLap} of ${this.course.checkpoints.length}`
+          `Gate ${this.course.passedCountThisLap} of ${this.course.checkpoints.length}`,
         );
       }
     }
@@ -564,7 +621,7 @@ export class Game {
       Math.min(telemetry.speedMs / 46, 1.3),
       telemetry.throttle,
       telemetry.isBoosting,
-      this.phase === 'racing'
+      this.phase === 'racing',
     );
 
     // Update camera & render
@@ -587,18 +644,22 @@ export class Game {
       topSpeedKnots: this.boat.topSpeedKnots,
       countdownValue,
       cameraMode: this.cameraMode,
-      showBoundaryWarning: this.phase === 'racing' && this.isBoundaryWarningActive,
+      showBoundaryWarning:
+        this.phase === 'racing' && this.isBoundaryWarningActive,
       elapsedTime: this.elapsedTime,
     };
 
-    const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);
+    const racers = this.course.getMinimapRacers(
+      telemetry.position,
+      telemetry.heading,
+    );
     this.hud.update(
       snapshot,
       telemetry,
       this.courseOutline,
       this.course.checkpoints,
       this.course.nextCheckpointIndex,
-      racers
+      racers,
     );
   };
 }

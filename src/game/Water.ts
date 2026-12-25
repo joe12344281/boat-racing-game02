@@ -151,7 +151,11 @@ export class OceanWater {
   private readonly material: THREE.ShaderMaterial;
   private readonly gridSnap = 12;
 
-  constructor(sunDirection: THREE.Vector3, fogColor: THREE.Color, fogDensity: number) {
+  constructor(
+    sunDirection: THREE.Vector3,
+    fogColor: THREE.Color,
+    fogDensity: number,
+  ) {
     // High-resolution local ocean sheet that snaps with the boat for an infinite sea
     const size = 1400;
     const segments = 160;

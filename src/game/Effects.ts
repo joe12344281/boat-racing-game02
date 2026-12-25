@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { BoatTelemetry } from './types';
-import { OceanWater } from './Water';
+import type { BoatTelemetry } from './types';
+import type { OceanWater } from './Water';
 
 interface SprayParticle {
   x: number;
@@ -29,8 +29,18 @@ function createSoftSprayTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Failed to initialize 2D context for spray texture');
+  }
+  const grad = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    1,
+    size / 2,
+    size / 2,
+    size / 2,
+  );
   grad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
   grad.addColorStop(0.5, 'rgba(235, 248, 255, 0.45)');
   grad.addColorStop(1, 'rgba(210, 240, 255, 0.0)');
@@ -50,7 +60,10 @@ function createWakeRibbonTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Failed to initialize 2D context for wake ribbon texture');
+  }
   ctx.clearRect(0, 0, w, h);
 
   // Horizontal cross-section: soft outer edge -> bright V crest -> softer inner foam -> center prop wash
@@ -115,8 +128,14 @@ export class WaterEffects {
     }
 
     this.wakeGeo = new THREE.BufferGeometry();
-    this.wakeGeo.setAttribute('position', new THREE.BufferAttribute(this.wakePositions, 3));
-    this.wakeGeo.setAttribute('color', new THREE.BufferAttribute(this.wakeColors, 4));
+    this.wakeGeo.setAttribute(
+      'position',
+      new THREE.BufferAttribute(this.wakePositions, 3),
+    );
+    this.wakeGeo.setAttribute(
+      'color',
+      new THREE.BufferAttribute(this.wakeColors, 4),
+    );
     this.wakeGeo.setAttribute('uv', new THREE.BufferAttribute(this.wakeUVs, 2));
     this.wakeGeo.setIndex(indices);
 
@@ -156,12 +175,19 @@ export class WaterEffects {
       this.colors[i * 3 + 2] = 1.0;
     }
 
-    this.posAttr = new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage);
-    this.sizeAttr = new THREE.BufferAttribute(this.sizes, 1).setUsage(THREE.DynamicDrawUsage);
+    this.posAttr = new THREE.BufferAttribute(this.positions, 3).setUsage(
+      THREE.DynamicDrawUsage,
+    );
+    this.sizeAttr = new THREE.BufferAttribute(this.sizes, 1).setUsage(
+      THREE.DynamicDrawUsage,
+    );
 
     this.sprayGeo = new THREE.BufferGeometry();
     this.sprayGeo.setAttribute('position', this.posAttr);
-    this.sprayGeo.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
+    this.sprayGeo.setAttribute(
+      'color',
+      new THREE.BufferAttribute(this.colors, 3),
+    );
     this.sprayGeo.setAttribute('aSize', this.sizeAttr);
     this.sprayGeo.setDrawRange(0, 0);
 
@@ -209,7 +235,7 @@ export class WaterEffects {
     vz: number,
     maxAge: number,
     baseScale: number,
-    growRate: number
+    growRate: number,
   ): void {
     let slot: number;
     if (this.activeCount < this.maxParticles) {
@@ -232,7 +258,12 @@ export class WaterEffects {
     p.growRate = growRate;
   }
 
-  public update(dt: number, time: number, telemetry: BoatTelemetry, water: OceanWater): void {
+  public update(
+    dt: number,
+    time: number,
+    telemetry: BoatTelemetry,
+    water: OceanWater,
+  ): void {
     const speed = telemetry.speedMs;
     const fx = -Math.sin(telemetry.heading);
     const fz = -Math.cos(telemetry.heading);
@@ -245,7 +276,9 @@ export class WaterEffects {
       this.wakeSampleTimer = 0;
       const sternX = telemetry.position.x - fx * 2.9;
       const sternZ = telemetry.position.z - fz * 2.9;
-      const speedAlpha = telemetry.isAirborne ? 0 : THREE.MathUtils.clamp((speed - 1.5) / 14, 0, 1);
+      const speedAlpha = telemetry.isAirborne
+        ? 0
+        : THREE.MathUtils.clamp((speed - 1.5) / 14, 0, 1);
 
       this.wakeSamples.unshift({
         x: sternX,
@@ -271,14 +304,20 @@ export class WaterEffects {
 
     // 2. Emit airborne rooster tail & carving side spray droplets
     if (speed > 6.5 && !telemetry.isAirborne) {
-      const sprayRate = 18 + speed * 1.1 + (telemetry.isBoosting ? 32 : 0) + Math.abs(telemetry.turnRate) * 20;
+      const sprayRate =
+        18 +
+        speed * 1.1 +
+        (telemetry.isBoosting ? 32 : 0) +
+        Math.abs(telemetry.turnRate) * 20;
       this.sprayAccumulator += dt * sprayRate;
       while (this.sprayAccumulator >= 1) {
         this.sprayAccumulator -= 1;
 
         // Rooster tail from twin propellers
-        const propX = telemetry.position.x - fx * 3.4 + (Math.random() - 0.5) * 0.7;
-        const propZ = telemetry.position.z - fz * 3.4 + (Math.random() - 0.5) * 0.7;
+        const propX =
+          telemetry.position.x - fx * 3.4 + (Math.random() - 0.5) * 0.7;
+        const propZ =
+          telemetry.position.z - fz * 3.4 + (Math.random() - 0.5) * 0.7;
         const propY = telemetry.position.y + 0.35;
         const boostFactor = telemetry.isBoosting ? 1.6 : 1.0;
 
@@ -286,17 +325,26 @@ export class WaterEffects {
           propX,
           propY,
           propZ,
-          -fx * (3.5 + speed * 0.22) * boostFactor + (Math.random() - 0.5) * 2.2,
+          -fx * (3.5 + speed * 0.22) * boostFactor +
+            (Math.random() - 0.5) * 2.2,
           (3.4 + speed * 0.13) * boostFactor + Math.random() * 1.8,
-          -fz * (3.5 + speed * 0.22) * boostFactor + (Math.random() - 0.5) * 2.2,
+          -fz * (3.5 + speed * 0.22) * boostFactor +
+            (Math.random() - 0.5) * 2.2,
           0.48 + Math.random() * 0.3,
           0.85 * boostFactor,
-          1.2
+          1.2,
         );
 
         // Side hull spray when carving or planing fast
         if (Math.abs(telemetry.turnRate) > 0.3 || speed > 16) {
-          const side = telemetry.turnRate !== 0 ? (telemetry.turnRate > 0 ? 1 : -1) : Math.random() > 0.5 ? 1 : -1;
+          const side =
+            telemetry.turnRate !== 0
+              ? telemetry.turnRate > 0
+                ? 1
+                : -1
+              : Math.random() > 0.5
+                ? 1
+                : -1;
           const bowX = telemetry.position.x + fx * 0.8 + rx * side * 1.35;
           const bowZ = telemetry.position.z + fz * 0.8 + rz * side * 1.35;
           this.spawnSpray(
@@ -308,7 +356,7 @@ export class WaterEffects {
             rz * side * (4.2 + Math.random() * 2.8) + fz * speed * 0.22,
             0.42 + Math.random() * 0.24,
             0.72,
-            0.95
+            0.95,
           );
         }
       }
@@ -342,7 +390,10 @@ export class WaterEffects {
       this.positions[i3] = p.x;
       this.positions[i3 + 1] = p.y;
       this.positions[i3 + 2] = p.z;
-      this.sizes[i] = Math.max(0, (p.baseScale + lifeRatio * p.growRate) * fade);
+      this.sizes[i] = Math.max(
+        0,
+        (p.baseScale + lifeRatio * p.growRate) * fade,
+      );
       i++;
     }
 
@@ -370,7 +421,7 @@ export class WaterEffects {
     for (let i = 0; i < count; i++) {
       const s = this.wakeSamples[i];
       const t = i / (this.maxWakeSamples - 1);
-      const fade = Math.pow(1 - t, 1.45) * s.alpha * 0.85;
+      const fade = (1 - t) ** 1.45 * s.alpha * 0.85;
 
       const lx = s.x - s.rx * s.width;
       const lz = s.z - s.rz * s.width;
@@ -405,7 +456,8 @@ export class WaterEffects {
     }
 
     this.wakeGeo.setDrawRange(0, (count - 1) * 6);
-    (this.wakeGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (this.wakeGeo.attributes.position as THREE.BufferAttribute).needsUpdate =
+      true;
     (this.wakeGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
     (this.wakeGeo.attributes.uv as THREE.BufferAttribute).needsUpdate = true;
   }

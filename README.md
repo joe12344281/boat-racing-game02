@@ -24,14 +24,33 @@ npm run build
 npm run preview
 ```
 
+## Linting, Formatting & Type Checking
+
+Run the full local verification suite before opening a pull request (also documented in [`AGENTS.md`](AGENTS.md)):
+
+```bash
+npm run lint
+npm run format:check
+npm run typecheck
+npm run build
+```
+
+To auto-format TypeScript, JavaScript, JSON, and CSS files with Biome:
+
+```bash
+npm run format
+```
+
+Running `npm install` activates Husky git hooks automatically. On each commit, `.husky/pre-commit` runs `lint-staged` (Biome checks on staged `.ts`, `.js`, `.json`, and `.css` files) and `npm run typecheck`.
+
 ## Controls
 
-| Key | Action |
-| --- | --- |
-| `W` / `↑` | Throttle |
-| `S` / `↓` | Reverse / Brake |
-| `A` / `D` or `←` / `→` | Steer & Carve |
-| `Shift` / `Space` | Turbo Nitro Boost |
-| `C` | Cycle Camera (Chase / Close / Overhead) |
-| `R` | Restart Race |
-| `M` | Toggle Sound Effects |
+| Key                    | Action                                  |
+| ---------------------- | --------------------------------------- |
+| `W` / `↑`              | Throttle                                |
+| `S` / `↓`              | Reverse / Brake                         |
+| `A` / `D` or `←` / `→` | Steer & Carve                           |
+| `Shift` / `Space`      | Turbo Nitro Boost                       |
+| `C`                    | Cycle Camera (Chase / Close / Overhead) |
+| `R`                    | Restart Race                            |
+| `M`                    | Toggle Sound Effects                    |

@@ -26,7 +26,7 @@ function showWebGLFallback(): void {
     () => {
       window.location.reload();
     },
-    { once: true }
+    { once: true },
   );
 }
 
@@ -43,4 +43,3 @@ function initGame(): void {
 }
 
 initGame();
-

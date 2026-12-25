@@ -18,7 +18,10 @@ export class SoundEngine {
     }
 
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
       if (!AudioCtx) return;
 
       this.ctx = new AudioCtx();
@@ -49,7 +52,11 @@ export class SoundEngine {
 
       // Filtered noise for water rush & spray
       const bufferSize = this.ctx.sampleRate * 2;
-      const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const noiseBuffer = this.ctx.createBuffer(
+        1,
+        bufferSize,
+        this.ctx.sampleRate,
+      );
       const data = noiseBuffer.getChannelData(0);
       for (let i = 0; i < bufferSize; i++) {
         data[i] = Math.random() * 2 - 1;
@@ -80,13 +87,30 @@ export class SoundEngine {
   public toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.28, this.ctx.currentTime, 0.05);
+      this.masterGain.gain.setTargetAtTime(
+        this.muted ? 0 : 0.28,
+        this.ctx.currentTime,
+        0.05,
+      );
     }
     return this.muted;
   }
 
-  public updateEngine(speedRatio: number, throttle: number, boosting: boolean, active: boolean): void {
-    if (!this.initialized || !this.ctx || !this.engineOsc || !this.engineSubOsc || !this.engineGain || !this.waterGain || !this.waterFilter) {
+  public updateEngine(
+    speedRatio: number,
+    throttle: number,
+    boosting: boolean,
+    active: boolean,
+  ): void {
+    if (
+      !this.initialized ||
+      !this.ctx ||
+      !this.engineOsc ||
+      !this.engineSubOsc ||
+      !this.engineGain ||
+      !this.waterGain ||
+      !this.waterFilter
+    ) {
       return;
     }
     const now = this.ctx.currentTime;
@@ -98,15 +122,26 @@ export class SoundEngine {
       return;
     }
 
-    const rpm = Math.max(0, speedRatio * 0.75 + Math.abs(throttle) * 0.35 + (boosting ? 0.35 : 0));
+    const rpm = Math.max(
+      0,
+      speedRatio * 0.75 + Math.abs(throttle) * 0.35 + (boosting ? 0.35 : 0),
+    );
     const baseFreq = 52 + rpm * 125;
     this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.06);
     this.engineSubOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.06);
-    this.engineGain.gain.setTargetAtTime(0.08 + Math.min(rpm, 1.3) * 0.14, now, 0.06);
+    this.engineGain.gain.setTargetAtTime(
+      0.08 + Math.min(rpm, 1.3) * 0.14,
+      now,
+      0.06,
+    );
 
     const waterVol = Math.min(speedRatio * 0.22 + (boosting ? 0.08 : 0), 0.32);
     this.waterGain.gain.setTargetAtTime(waterVol, now, 0.08);
-    this.waterFilter.frequency.setTargetAtTime(420 + speedRatio * 1400, now, 0.08);
+    this.waterFilter.frequency.setTargetAtTime(
+      420 + speedRatio * 1400,
+      now,
+      0.08,
+    );
   }
 
   public playBeep(high = false): void {
@@ -125,15 +160,24 @@ export class SoundEngine {
     });
   }
 
-  private playTone(freq: number, duration: number, type: OscillatorType, volume: number): void {
-    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+  private playTone(
+    freq: number,
+    duration: number,
+    type: OscillatorType,
+    volume: number,
+  ): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted)
+      return;
     try {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = type;
       osc.frequency.value = freq;
       gain.gain.setValueAtTime(volume, this.ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        this.ctx.currentTime + duration,
+      );
       osc.connect(gain);
       gain.connect(this.masterGain);
       osc.start();
