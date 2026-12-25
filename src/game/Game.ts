@@ -79,6 +79,11 @@ export class Game {
   private readonly camDesiredLook = new THREE.Vector3();
   private readonly tempVecA = new THREE.Vector3();
   private readonly tempVecB = new THREE.Vector3();
+  private readonly listenerForward = new THREE.Vector3(0, 0, -1);
+  private readonly listenerUp = new THREE.Vector3(0, 1, 0);
+  private readonly prevCameraPos = new THREE.Vector3();
+  private readonly cameraVelocity = new THREE.Vector3();
+  private hasPrevCameraPos = false;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -160,6 +165,9 @@ export class Game {
     this.playerSplashCooldown = 0;
     this.rivalSplashCooldown = 0;
     this.audio.resetCooldowns();
+    this.audio.silenceRivals();
+    this.hasPrevCameraPos = false;
+    this.cameraVelocity.set(0, 0, 0);
 
     // Snap camera immediately behind boat so there's no sweeping jump
     const fwd = this.boat.getForwardVector(this.tempVecA);
@@ -185,6 +193,9 @@ export class Game {
       this.phase = 'paused';
       this.clearKeys();
       this.audio.updateEngine(0, 0, false, false);
+      this.audio.silenceRivals();
+      this.hasPrevCameraPos = false;
+      this.cameraVelocity.set(0, 0, 0);
       this.announcer.announceStatus('Race paused', { bypassThrottle: true });
     } else if (this.phase === 'paused') {
       this.phase = this.pausedFromPhase;
@@ -224,6 +235,8 @@ export class Game {
     const order: CameraMode[] = ['chase', 'close', 'overhead'];
     const idx = order.indexOf(this.cameraMode);
     this.cameraMode = order[(idx + 1) % order.length];
+    this.hasPrevCameraPos = false;
+    this.cameraVelocity.set(0, 0, 0);
     this.hud.showBanner(`CAMERA: ${this.cameraMode.toUpperCase()}`);
     this.announcer.announceStatus(`Camera: ${this.cameraMode}`);
   }
@@ -273,6 +286,9 @@ export class Game {
       this.stopLoop();
       this.clearKeys();
       this.audio.updateEngine(0, 0, false, false);
+      this.audio.silenceRivals();
+      this.hasPrevCameraPos = false;
+      this.cameraVelocity.set(0, 0, 0);
       this.hud.setContextLost(true);
     });
 
@@ -370,6 +386,27 @@ export class Game {
 
     this.camera.position.copy(this.camCurrentPos);
     this.camera.lookAt(this.camCurrentLook);
+  }
+
+  private syncAudioListener(dt: number): void {
+    this.camera.updateMatrixWorld();
+    this.listenerForward.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    this.listenerUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion).normalize();
+
+    if (this.hasPrevCameraPos && dt > 0.0001) {
+      const invDt = 1 / dt;
+      this.cameraVelocity.set(
+        THREE.MathUtils.clamp((this.camera.position.x - this.prevCameraPos.x) * invDt, -120, 120),
+        THREE.MathUtils.clamp((this.camera.position.y - this.prevCameraPos.y) * invDt, -120, 120),
+        THREE.MathUtils.clamp((this.camera.position.z - this.prevCameraPos.z) * invDt, -120, 120)
+      );
+    } else {
+      this.cameraVelocity.set(0, 0, 0);
+      this.hasPrevCameraPos = true;
+    }
+    this.prevCameraPos.copy(this.camera.position);
+
+    this.audio.updateListener(this.camera.position, this.listenerForward, this.listenerUp);
   }
 
   private resolveCollisions(dt: number, isRacing: boolean): void {
@@ -547,6 +584,7 @@ export class Game {
         isBoosting: false,
         isAirborne: false,
         turnRate: 0,
+        roll: this.boat.roll,
         heading: this.boat.heading,
         position: this.boat.position,
       };
@@ -722,7 +760,7 @@ export class Game {
           this.referenceLapSplits = completedSplits;
         }
         this.currentLapSplits = [];
-        this.audio.playCheckpoint();
+        this.audio.playCheckpoint(progress.gateLateralOffset);
         this.hud.showBanner(`LAP ${this.course.currentLap} / ${this.course.totalLaps}`);
         this.announcer.announceStatus(
           `Lap ${this.course.currentLap} of ${this.course.totalLaps}. Lap time ${formatTime(lapDur)}`,
@@ -734,7 +772,7 @@ export class Game {
         if (this.referenceLapSplits && this.referenceLapSplits[gateSlot] !== undefined) {
           this.splitDelta = lapElapsed - this.referenceLapSplits[gateSlot];
         }
-        this.audio.playCheckpoint();
+        this.audio.playCheckpoint(progress.gateLateralOffset);
         this.hud.showBanner(`GATE ${this.course.passedCountThisLap} / ${this.course.checkpoints.length}`);
         this.announcer.announceStatus(
           `Gate ${this.course.passedCountThisLap} of ${this.course.checkpoints.length}`
@@ -742,16 +780,28 @@ export class Game {
       }
     }
 
-    // Update engine audio
+    // Update camera, sync 3D audio listener & spatial audio voices, then render
+    this.updateCamera(dt, telemetry.speedMs, telemetry.isBoosting);
+    this.syncAudioListener(dt);
+
+    const cameraDistance = this.camera.position.distanceTo(telemetry.position);
     this.audio.updateEngine(
       Math.min(telemetry.speedMs / 46, 1.3),
       telemetry.throttle,
       telemetry.isBoosting,
+      this.phase === 'racing',
+      telemetry.turnRate,
+      telemetry.roll,
+      telemetry.isAirborne,
+      cameraDistance
+    );
+    this.audio.updateRivals(
+      this.course.getRivalAudioStates(),
+      this.camera.position,
+      this.cameraVelocity,
       this.phase === 'racing'
     );
 
-    // Update camera & render
-    this.updateCamera(dt, telemetry.speedMs, telemetry.isBoosting);
     this.renderer.render(this.scene, this.camera);
 
     // Update HUD & minimap

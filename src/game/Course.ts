@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BOAT_HALF_LENGTH, BOAT_MASS, BOAT_RADIUS } from './Collision';
-import { CheckpointGate, CollisionBody, Difficulty, MinimapRacer, ObstacleCollider } from './types';
+import { CheckpointGate, CollisionBody, Difficulty, MinimapRacer, ObstacleCollider, RivalAudioState } from './types';
 import { createSpeedboatMesh } from './Speedboat';
 import { OceanWater } from './Water';
 
@@ -52,6 +52,7 @@ export class RaceCourse {
   private readonly beaconInnerMat: THREE.MeshBasicMaterial;
   private readonly beaconOuterMat: THREE.MeshBasicMaterial;
   private readonly rivals: RivalBoat[] = [];
+  private readonly rivalAudioStates: RivalAudioState[] = [];
   private readonly buoyWobbles: BuoyWobble[] = [];
   private readonly courseLength: number;
   private readonly curveSamples: THREE.Vector3[] = [];
@@ -193,11 +194,13 @@ export class RaceCourse {
     for (const cfg of rivalConfigs) {
       const visuals = createSpeedboatMesh(cfg.primary, cfg.accent);
       scene.add(visuals.root);
+      const position = new THREE.Vector3();
+      const velocity = new THREE.Vector3();
       this.rivals.push({
         mesh: visuals.root,
         propellers: visuals.propellers,
-        position: new THREE.Vector3(),
-        velocity: new THREE.Vector3(),
+        position,
+        velocity,
         t: 0.992,
         lapsCompleted: -1,
         baseSpeed: cfg.speed,
@@ -217,6 +220,11 @@ export class RaceCourse {
           impactRoll: 0,
           impactPitch: 0,
         },
+      });
+      this.rivalAudioStates.push({
+        position,
+        velocity,
+        speed: 0,
       });
     }
 
@@ -461,6 +469,7 @@ export class RaceCourse {
 
       rival.mesh.position.copy(rival.position);
       rival.mesh.rotation.set(0, rival.heading, 0);
+      this.rivalAudioStates[idx].speed = 0;
     });
     this.updateBeaconHighlights();
   }
@@ -482,6 +491,10 @@ export class RaceCourse {
 
   public getRivalBody(index: number): CollisionBody {
     return this.rivals[index].collisionBody;
+  }
+
+  public getRivalAudioStates(): readonly RivalAudioState[] {
+    return this.rivalAudioStates;
   }
 
   public updateRivals(dt: number, time: number, isRacing: boolean): void {
@@ -569,6 +582,7 @@ export class RaceCourse {
 
       const y = water.getWaveHeight(r.position.x, r.position.z, time) + 0.25;
       r.position.y = y;
+      this.rivalAudioStates[i].speed = isRacing ? Math.hypot(r.velocity.x, r.velocity.z) : 0;
 
       r.mesh.position.set(r.position.x, y, r.position.z);
       r.mesh.rotation.set(
@@ -589,7 +603,13 @@ export class RaceCourse {
     water: OceanWater,
     playerPos: THREE.Vector3,
     isRacing: boolean
-  ): { checkpointPassed: boolean; cleanGatePass: boolean; lapCompleted: boolean; raceFinished: boolean } {
+  ): {
+    checkpointPassed: boolean;
+    cleanGatePass: boolean;
+    lapCompleted: boolean;
+    raceFinished: boolean;
+    gateLateralOffset: number;
+  } {
     // Animate bobbing buoys (plus spring-damped impact wobble) and active checkpoint beacon
     for (let i = 0; i < this.checkpoints.length; i++) {
       const gate = this.checkpoints[i];
@@ -639,6 +659,7 @@ export class RaceCourse {
     let cleanGatePass = false;
     let lapCompleted = false;
     let raceFinished = false;
+    let gateLateralOffset = 0;
 
     if (isRacing) {
       const dx = playerPos.x - targetGate.center.x;
@@ -648,8 +669,10 @@ export class RaceCourse {
       if (distToGate < targetGate.width * 0.65) {
         checkpointPassed = true;
         // Clean pass if passing inside the red/green buoy corridor
-        const lateralOffset = Math.abs(dx * targetGate.right.x + dz * targetGate.right.z);
+        const signedLateralOffset = dx * targetGate.right.x + dz * targetGate.right.z;
+        const lateralOffset = Math.abs(signedLateralOffset);
         cleanGatePass = lateralOffset <= targetGate.width * 0.48;
+        gateLateralOffset = THREE.MathUtils.clamp(signedLateralOffset / (targetGate.width * 0.5), -1, 1);
         this.passedCountThisLap++;
 
         if (this.nextCheckpointIndex === 0) {
@@ -668,7 +691,7 @@ export class RaceCourse {
       }
     }
 
-    return { checkpointPassed, cleanGatePass, lapCompleted, raceFinished };
+    return { checkpointPassed, cleanGatePass, lapCompleted, raceFinished, gateLateralOffset };
   }
 
   private updateBeaconHighlights(): void {
