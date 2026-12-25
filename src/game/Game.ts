@@ -126,6 +126,7 @@ export class Game {
     this.hud = new HUD({
       onStart: () => this.startCountdown(),
       onRestart: () => this.startCountdown(),
+      onReturnToMenu: () => this.returnToMenu(),
       onTogglePause: () => this.togglePause(),
       onToggleCamera: () => this.cycleCamera(),
       onToggleMute: () => this.audio.toggleMute(),
@@ -145,7 +146,6 @@ export class Game {
     this.effects.clear();
     this.raceTime = 0;
     this.lapStartTime = 0;
-    this.bestLapTime = null;
     this.splitDelta = null;
     this.currentLapSplits = [];
     this.referenceLapSplits = null;
@@ -170,13 +170,27 @@ export class Game {
 
   public startCountdown(): void {
     this.audio.unlock();
-    this.keys.clear();
-    this.hud.clearTouchInput();
+    this.clearKeys();
+    this.hud.clearNotifications();
     this.resetBoatToStart();
     this.announcer.resetThrottle();
     this.phase = 'countdown';
     this.countdownTimer = 3.0;
     this.lastCountdownStep = 4;
+  }
+
+  public returnToMenu(): void {
+    this.phase = 'menu';
+    this.pausedFromPhase = 'racing';
+    this.countdownTimer = 0;
+    this.lastCountdownStep = -1;
+    this.clearKeys();
+    this.hud.clearNotifications();
+    this.resetBoatToStart();
+    this.lastTelemetry = null;
+    this.audio.stopEngine();
+    this.announcer.resetThrottle();
+    this.announcer.announceStatus('Returned to main menu', { bypassThrottle: true });
   }
 
   public togglePause(): void {
@@ -743,12 +757,16 @@ export class Game {
     }
 
     // Update engine audio
-    this.audio.updateEngine(
-      Math.min(telemetry.speedMs / 46, 1.3),
-      telemetry.throttle,
-      telemetry.isBoosting,
-      this.phase === 'racing'
-    );
+    if (this.phase === 'menu') {
+      this.audio.stopEngine();
+    } else {
+      this.audio.updateEngine(
+        Math.min(telemetry.speedMs / 46, 1.3),
+        telemetry.throttle,
+        telemetry.isBoosting,
+        this.phase === 'racing'
+      );
+    }
 
     // Update camera & render
     this.updateCamera(dt, telemetry.speedMs, telemetry.isBoosting);

@@ -72,6 +72,7 @@ function formatSplitDelta(delta: number | null): string {
 export interface HUDCallbacks {
   onStart: () => void;
   onRestart: () => void;
+  onReturnToMenu: () => void;
   onTogglePause: () => void;
   onToggleCamera: () => void;
   onToggleMute: () => boolean;
@@ -108,6 +109,8 @@ export class HUD {
 
   private readonly diffNormalBtn: HTMLButtonElement;
   private readonly diffHardBtn: HTMLButtonElement;
+  private readonly finishDiffNormalBtn: HTMLButtonElement;
+  private readonly finishDiffHardBtn: HTMLButtonElement;
 
   private readonly speedEl: HTMLElement;
   private readonly speedArcEl: SVGPathElement;
@@ -182,6 +185,8 @@ export class HUD {
 
     this.diffNormalBtn = document.getElementById('btn-diff-normal') as HTMLButtonElement;
     this.diffHardBtn = document.getElementById('btn-diff-hard') as HTMLButtonElement;
+    this.finishDiffNormalBtn = document.getElementById('btn-finish-diff-normal') as HTMLButtonElement;
+    this.finishDiffHardBtn = document.getElementById('btn-finish-diff-hard') as HTMLButtonElement;
 
     this.speedEl = document.getElementById('hud-speed')!;
     this.speedArcEl = document.getElementById('hud-speed-arc') as unknown as SVGPathElement;
@@ -237,6 +242,8 @@ export class HUD {
     document.getElementById('btn-play-again')!.addEventListener('click', callbacks.onRestart);
     document.getElementById('btn-resume')!.addEventListener('click', callbacks.onTogglePause);
     document.getElementById('btn-pause-restart')!.addEventListener('click', callbacks.onRestart);
+    document.getElementById('btn-pause-menu')!.addEventListener('click', callbacks.onReturnToMenu);
+    document.getElementById('btn-finish-menu')!.addEventListener('click', callbacks.onReturnToMenu);
     this.restartBtn.addEventListener('click', callbacks.onRestart);
     this.mobileRestartBtn.addEventListener('click', callbacks.onRestart);
     this.pauseBtn.addEventListener('click', callbacks.onTogglePause);
@@ -254,14 +261,20 @@ export class HUD {
 
     const selectDifficulty = (difficulty: Difficulty) => {
       const isHard = difficulty === 'hard';
-      this.diffNormalBtn.classList.toggle('is-active', !isHard);
-      this.diffNormalBtn.setAttribute('aria-pressed', String(!isHard));
-      this.diffHardBtn.classList.toggle('is-active', isHard);
-      this.diffHardBtn.setAttribute('aria-pressed', String(isHard));
+      for (const btn of [this.diffNormalBtn, this.finishDiffNormalBtn]) {
+        btn.classList.toggle('is-active', !isHard);
+        btn.setAttribute('aria-pressed', String(!isHard));
+      }
+      for (const btn of [this.diffHardBtn, this.finishDiffHardBtn]) {
+        btn.classList.toggle('is-active', isHard);
+        btn.setAttribute('aria-pressed', String(isHard));
+      }
       callbacks.onSelectDifficulty(difficulty);
     };
     this.diffNormalBtn.addEventListener('click', () => selectDifficulty('normal'));
     this.diffHardBtn.addEventListener('click', () => selectDifficulty('hard'));
+    this.finishDiffNormalBtn.addEventListener('click', () => selectDifficulty('normal'));
+    this.finishDiffHardBtn.addEventListener('click', () => selectDifficulty('hard'));
 
     this.initTouchControls();
   }
@@ -418,6 +431,20 @@ export class HUD {
       this.nitroToast.classList.add('hidden');
       this.nitroToastTimeout = null;
     }, 1400);
+  }
+
+  public clearNotifications(): void {
+    if (this.bannerTimeout !== null) {
+      window.clearTimeout(this.bannerTimeout);
+      this.bannerTimeout = null;
+    }
+    this.checkpointBanner.classList.add('hidden');
+
+    if (this.nitroToastTimeout !== null) {
+      window.clearTimeout(this.nitroToastTimeout);
+      this.nitroToastTimeout = null;
+    }
+    this.nitroToast.classList.add('hidden');
   }
 
   public update(

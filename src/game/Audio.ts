@@ -112,6 +112,15 @@ export class SoundEngine {
     this.waterFilter.frequency.setTargetAtTime(420 + speedRatio * 1400, now, 0.08);
   }
 
+  public stopEngine(): void {
+    if (!this.initialized || !this.ctx || !this.engineGain || !this.waterGain) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    this.engineGain.gain.setTargetAtTime(0, now, 0.05);
+    this.waterGain.gain.setTargetAtTime(0, now, 0.05);
+  }
+
   public playBeep(high = false): void {
     this.playTone(high ? 880 : 520, high ? 0.24 : 0.14, 'sine', 0.22);
   }

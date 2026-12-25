@@ -846,7 +846,8 @@ kbd {
   color: var(--accent-cyan-soft);
 }
 
-#btn-diff-hard.is-active {
+#btn-diff-hard.is-active,
+#btn-finish-diff-hard.is-active {
   background: rgba(255, 184, 0, 0.16);
   border-color: rgba(255, 184, 0, 0.55);
   color: var(--accent-amber-soft);

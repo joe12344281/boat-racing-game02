@@ -442,6 +442,7 @@
           <div class="modal-actions">
             <button id="btn-resume" class="primary-btn" type="button">RESUME RACE</button>
             <button id="btn-pause-restart" class="ghost-btn" type="button">RESTART RACE</button>
+            <button id="btn-pause-menu" class="ghost-btn" type="button">MAIN MENU</button>
           </div>
         </div>
       </div>
@@ -529,7 +530,32 @@
               <span class="stat-val stat-val-amber mono" id="finish-top-speed">0 KTS</span>
             </div>
           </div>
-          <button id="btn-play-again" class="primary-btn" type="button">RACE AGAIN</button>
+          <div class="difficulty-selector" role="group" aria-label="Rival difficulty">
+            <span class="mono-label label-muted">RIVAL DIFFICULTY</span>
+            <div class="difficulty-toggle">
+              <button
+                id="btn-finish-diff-normal"
+                class="diff-btn is-active mono"
+                type="button"
+                aria-pressed="true"
+              >
+                Normal
+              </button>
+              <button
+                id="btn-finish-diff-hard"
+                class="diff-btn mono"
+                type="button"
+                aria-pressed="false"
+              >
+                Hard
+              </button>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button id="btn-play-again" class="primary-btn" type="button">RACE AGAIN</button>
+            <button id="btn-finish-menu" class="ghost-btn" type="button">MAIN MENU</button>
+          </div>
         </div>
       </div>
 
