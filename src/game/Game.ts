@@ -39,6 +39,8 @@ export class Game {
 
   private elapsedTime = 0;
   private lastFrameMs = 0;
+  private rafId: number | null = null;
+  private isContextLost = false;
   private countdownTimer = 0;
   private lastCountdownStep = -1;
   private raceTime = 0;
@@ -117,7 +119,7 @@ export class Game {
     this.bindEvents();
 
     this.lastFrameMs = performance.now();
-    requestAnimationFrame(this.loop);
+    this.startLoop();
   }
 
   private resetBoatToStart(): void {
@@ -161,8 +163,7 @@ export class Game {
     if (this.phase === 'racing' || this.phase === 'countdown') {
       this.pausedFromPhase = this.phase;
       this.phase = 'paused';
-      this.keys.clear();
-      this.hud.clearTouchInput();
+      this.clearKeys();
       this.audio.updateEngine(0, 0, false, false);
       this.announcer.announceStatus('Race paused', { bypassThrottle: true });
     } else if (this.phase === 'paused') {
@@ -170,6 +171,34 @@ export class Game {
       this.announcer.announceStatus('Race resumed', { bypassThrottle: true });
     }
   }
+
+  private clearKeys(): void {
+    this.keys.clear();
+    this.hud.clearTouchInput();
+  }
+
+  private startLoop(): void {
+    if (this.rafId === null && !this.isContextLost) {
+      this.rafId = requestAnimationFrame(this.loop);
+    }
+  }
+
+  private stopLoop(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  private handleResize = (): void => {
+    const parent = this.renderer.domElement.parentElement;
+    if (!parent) return;
+    const w = parent.clientWidth;
+    const h = Math.max(parent.clientHeight, 1);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
 
   private cycleCamera(): void {
     const order: CameraMode[] = ['chase', 'close', 'overhead'];
@@ -180,17 +209,10 @@ export class Game {
   }
 
   private bindEvents(): void {
-    window.addEventListener('resize', () => {
-      const parent = this.renderer.domElement.parentElement;
-      if (!parent) return;
-      const w = parent.clientWidth;
-      const h = Math.max(parent.clientHeight, 1);
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(w, h);
-    });
+    window.addEventListener('resize', this.handleResize);
 
     window.addEventListener('keydown', (e) => {
+      if (this.isContextLost) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
@@ -216,15 +238,30 @@ export class Game {
     });
 
     window.addEventListener('blur', () => {
-      this.keys.clear();
-      this.hud.clearTouchInput();
+      this.clearKeys();
     });
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
-        this.keys.clear();
-        this.hud.clearTouchInput();
+        this.clearKeys();
       }
+    });
+
+    this.renderer.domElement.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      this.isContextLost = true;
+      this.stopLoop();
+      this.clearKeys();
+      this.audio.updateEngine(0, 0, false, false);
+      this.hud.setContextLost(true);
+    });
+
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.isContextLost = false;
+      this.hud.setContextLost(false);
+      this.handleResize();
+      this.lastFrameMs = performance.now();
+      this.startLoop();
     });
   }
 
@@ -311,7 +348,9 @@ export class Game {
   }
 
   private loop = (nowMs: number): void => {
-    requestAnimationFrame(this.loop);
+    this.rafId = null;
+    if (this.isContextLost) return;
+    this.rafId = requestAnimationFrame(this.loop);
 
     const rawDt = (nowMs - this.lastFrameMs) / 1000;
     this.lastFrameMs = nowMs;

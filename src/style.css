@@ -993,6 +993,53 @@ kbd {
 }
 
 /* ==========================================================================
+   WebGL Fallback Card & Context Lost Status Banner
+   ========================================================================== */
+.webgl-fallback-overlay {
+  background: #06141d;
+  z-index: 40;
+}
+
+.webgl-fallback-card {
+  max-width: 440px;
+}
+
+.badge-danger {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.42);
+  color: var(--accent-danger);
+}
+
+.webgl-fallback-text {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  max-width: 370px;
+}
+
+.context-lost-banner {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 35;
+  padding: 14px 24px;
+  border-radius: 12px;
+  background: var(--surface-glass-modal);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 184, 0, 0.55);
+  color: var(--accent-amber-soft);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: center;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 24px rgba(255, 184, 0, 0.18);
+  pointer-events: none;
+}
+
+/* ==========================================================================
    Responsive Compact Top Bar (Mobile / Tablet / Touch / Short Landscape)
    ========================================================================== */
 .mobile-top-bar {
