@@ -285,7 +285,8 @@ export class Speedboat {
     input: BoatInput,
     water: OceanWater,
     colliders: IslandCollider[],
-    controlsEnabled: boolean
+    controlsEnabled: boolean,
+    reducedMotion = false
   ): BoatTelemetry {
     const activeThrottle = controlsEnabled ? input.throttle : 0;
     const activeSteer = controlsEnabled ? input.steer : 0;
@@ -443,11 +444,17 @@ export class Speedboat {
       this.propellers[i].rotation.z += propSpin * (i === 0 ? 1 : -1);
     }
 
-    // Boost glow animation
+    // Boost glow animation (hold steady opacity and scale when reduced motion is active)
     const glowMat = this.boostGlow.material as THREE.MeshBasicMaterial;
-    const targetOpacity = this.isBoosting ? 0.72 + Math.sin(time * 38) * 0.14 : 0;
-    glowMat.opacity += (targetOpacity - glowMat.opacity) * Math.min(1, dt * 14);
-    this.boostGlow.scale.set(1, 1, this.isBoosting ? 1.0 + Math.sin(time * 42) * 0.18 : 0.4);
+    if (reducedMotion) {
+      const targetOpacity = this.isBoosting ? 0.72 : 0;
+      glowMat.opacity += (targetOpacity - glowMat.opacity) * Math.min(1, dt * 14);
+      this.boostGlow.scale.set(1, 1, this.isBoosting ? 1.0 : 0.4);
+    } else {
+      const targetOpacity = this.isBoosting ? 0.72 + Math.sin(time * 38) * 0.14 : 0;
+      glowMat.opacity += (targetOpacity - glowMat.opacity) * Math.min(1, dt * 14);
+      this.boostGlow.scale.set(1, 1, this.isBoosting ? 1.0 + Math.sin(time * 42) * 0.18 : 0.4);
+    }
 
     const speedMs = Math.hypot(this.velocity.x, this.velocity.z);
     const speedKnots = speedMs * 1.94384;

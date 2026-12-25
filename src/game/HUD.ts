@@ -76,6 +76,8 @@ export interface HUDCallbacks {
   onToggleCamera: () => void;
   onToggleMute: () => boolean;
   onSelectDifficulty: (difficulty: Difficulty) => void;
+  onToggleMenuBackgroundPause: () => boolean;
+  onToggleReducedMotion: () => boolean;
 }
 
 interface MinimapBounds {
@@ -108,6 +110,8 @@ export class HUD {
 
   private readonly diffNormalBtn: HTMLButtonElement;
   private readonly diffHardBtn: HTMLButtonElement;
+  private readonly menuBgPauseBtn: HTMLButtonElement;
+  private readonly menuReducedMotionBtn: HTMLButtonElement;
 
   private readonly speedEl: HTMLElement;
   private readonly speedArcEl: SVGPathElement;
@@ -134,6 +138,7 @@ export class HUD {
   private readonly pauseTimeEl: HTMLElement;
   private readonly pauseCameraBtn: HTMLButtonElement;
   private readonly pauseMuteBtn: HTMLButtonElement;
+  private readonly pauseReducedMotionBtn: HTMLButtonElement;
 
   private readonly touchControlButtons = new Map<TouchControlAction, HTMLButtonElement>();
   private readonly activeTouchPointers = new Map<number, TouchControlAction>();
@@ -182,6 +187,8 @@ export class HUD {
 
     this.diffNormalBtn = document.getElementById('btn-diff-normal') as HTMLButtonElement;
     this.diffHardBtn = document.getElementById('btn-diff-hard') as HTMLButtonElement;
+    this.menuBgPauseBtn = document.getElementById('btn-menu-bg-pause') as HTMLButtonElement;
+    this.menuReducedMotionBtn = document.getElementById('btn-menu-reduced-motion') as HTMLButtonElement;
 
     this.speedEl = document.getElementById('hud-speed')!;
     this.speedArcEl = document.getElementById('hud-speed-arc') as unknown as SVGPathElement;
@@ -214,6 +221,7 @@ export class HUD {
     this.pauseTimeEl = document.getElementById('pause-time')!;
     this.pauseCameraBtn = document.getElementById('btn-pause-camera') as HTMLButtonElement;
     this.pauseMuteBtn = document.getElementById('btn-pause-mute') as HTMLButtonElement;
+    this.pauseReducedMotionBtn = document.getElementById('btn-pause-reduced-motion') as HTMLButtonElement;
 
     this.finishPositionEl = document.getElementById('finish-position')!;
     this.finishTimeEl = document.getElementById('finish-time')!;
@@ -262,6 +270,18 @@ export class HUD {
     };
     this.diffNormalBtn.addEventListener('click', () => selectDifficulty('normal'));
     this.diffHardBtn.addEventListener('click', () => selectDifficulty('hard'));
+
+    this.menuBgPauseBtn.addEventListener('click', () => {
+      const paused = callbacks.onToggleMenuBackgroundPause();
+      this.setMenuBackgroundPausedState(paused);
+    });
+
+    const handleReducedMotionToggle = () => {
+      const reduced = callbacks.onToggleReducedMotion();
+      this.setReducedMotionState(reduced);
+    };
+    this.menuReducedMotionBtn.addEventListener('click', handleReducedMotionToggle);
+    this.pauseReducedMotionBtn.addEventListener('click', handleReducedMotionToggle);
 
     this.initTouchControls();
   }
@@ -386,6 +406,22 @@ export class HUD {
     this.soundOnIcon.classList.toggle('hidden', muted);
     this.soundOffIcon.classList.toggle('hidden', !muted);
     this.pauseMuteBtn.textContent = muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
+  }
+
+  public setMenuBackgroundPausedState(paused: boolean): void {
+    this.menuBgPauseBtn.classList.toggle('is-active', paused);
+    this.menuBgPauseBtn.setAttribute('aria-pressed', String(paused));
+    this.menuBgPauseBtn.textContent = paused ? 'PAUSE BACKGROUND: ON' : 'PAUSE BACKGROUND: OFF';
+  }
+
+  public setReducedMotionState(reduced: boolean): void {
+    const label = reduced ? 'REDUCED MOTION: ON' : 'REDUCED MOTION: OFF';
+    const pressed = String(reduced);
+    for (const btn of [this.menuReducedMotionBtn, this.pauseReducedMotionBtn]) {
+      btn.classList.toggle('is-active', reduced);
+      btn.setAttribute('aria-pressed', pressed);
+      btn.textContent = label;
+    }
   }
 
   public setContextLost(lost: boolean): void {
