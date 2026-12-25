@@ -28,14 +28,36 @@ export interface BoatTelemetry {
   position: THREE.Vector3;
 }
 
-export interface IslandCollider {
+export type ObstacleKind = 'island' | 'buoy' | 'pillar';
+
+export interface ObstacleCollider {
   x: number;
   z: number;
   radius: number;
+  kind: ObstacleKind;
+  restitution: number;
+  friction: number;
+  gateIndex?: number;
+  buoySide?: 'left' | 'right';
+}
+
+export type IslandCollider = ObstacleCollider;
+
+export interface CollisionBody {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  heading: number;
+  halfLength: number;
+  radius: number;
+  mass: number;
+  impactYawRate: number;
+  impactRoll: number;
+  impactPitch: number;
 }
 
 export interface CheckpointGate {
-  index: number;
   center: THREE.Vector3;
   tangent: THREE.Vector3;
   right: THREE.Vector3;
