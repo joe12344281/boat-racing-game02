@@ -6,6 +6,8 @@ export class SoundEngine {
   private engineGain: GainNode | null = null;
   private waterGain: GainNode | null = null;
   private waterFilter: BiquadFilterNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private lastImpactMs = 0;
   private muted = false;
   private initialized = false;
 
@@ -54,6 +56,7 @@ export class SoundEngine {
       for (let i = 0; i < bufferSize; i++) {
         data[i] = Math.random() * 2 - 1;
       }
+      this.noiseBuffer = noiseBuffer;
       const noise = this.ctx.createBufferSource();
       noise.buffer = noiseBuffer;
       noise.loop = true;
@@ -123,6 +126,65 @@ export class SoundEngine {
     notes.forEach((freq, idx) => {
       setTimeout(() => this.playTone(freq, 0.26, 'triangle', 0.22), idx * 110);
     });
+  }
+
+  public resetCooldowns(): void {
+    this.lastImpactMs = 0;
+  }
+
+  public playImpact(intensity: number, kind: 'boat' | 'buoy' | 'pillar' | 'island'): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastImpactMs < 140) return;
+    this.lastImpactMs = nowMs;
+
+    const clamped = Math.max(0.15, Math.min(1.0, intensity));
+    const now = this.ctx.currentTime;
+
+    try {
+      // 1. Hull thud / buoy knock oscillator
+      const osc = this.ctx.createOscillator();
+      const thudGain = this.ctx.createGain();
+      const startFreq =
+        kind === 'buoy' ? 195 : kind === 'pillar' ? 160 : kind === 'boat' ? 135 : 115;
+      const endFreq = kind === 'buoy' ? 75 : 42;
+      const thudDur = 0.12 + clamped * 0.1;
+
+      osc.type = kind === 'buoy' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + thudDur);
+
+      thudGain.gain.setValueAtTime(0.1 + clamped * 0.22, now);
+      thudGain.gain.exponentialRampToValueAtTime(0.001, now + thudDur);
+
+      osc.connect(thudGain);
+      thudGain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + thudDur);
+
+      // 2. Short filtered water splash burst using the pre-generated noise buffer
+      if (this.noiseBuffer) {
+        const splashSrc = this.ctx.createBufferSource();
+        splashSrc.buffer = this.noiseBuffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(750 + clamped * 900, now);
+        filter.Q.value = 0.9;
+
+        const splashGain = this.ctx.createGain();
+        const splashDur = 0.16 + clamped * 0.14;
+        splashGain.gain.setValueAtTime(0.06 + clamped * 0.14, now);
+        splashGain.gain.exponentialRampToValueAtTime(0.001, now + splashDur);
+
+        splashSrc.connect(filter);
+        filter.connect(splashGain);
+        splashGain.connect(this.masterGain);
+        splashSrc.start(now, Math.random() * 0.8, splashDur);
+      }
+    } catch {
+      // Ignore audio errors
+    }
   }
 
   private playTone(freq: number, duration: number, type: OscillatorType, volume: number): void {
