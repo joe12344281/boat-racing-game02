@@ -24,8 +24,15 @@ export interface BoatTelemetry {
   isBoosting: boolean;
   isAirborne: boolean;
   turnRate: number;
+  roll: number;
   heading: number;
   position: THREE.Vector3;
+}
+
+export interface RivalAudioState {
+  readonly position: THREE.Vector3;
+  readonly velocity: THREE.Vector3;
+  speed: number;
 }
 
 export type ObstacleKind = 'island' | 'buoy' | 'pillar';

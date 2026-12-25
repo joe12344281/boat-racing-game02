@@ -267,6 +267,7 @@ export class Speedboat {
     isBoosting: false,
     isAirborne: false,
     turnRate: 0,
+    roll: 0,
     heading: 0,
     position: this.position,
   };
@@ -516,6 +517,7 @@ export class Speedboat {
     t.isBoosting = this.isBoosting;
     t.isAirborne = this.isAirborne;
     t.turnRate = this.angularVelocity;
+    t.roll = this.roll;
     t.heading = this.heading;
     t.position = this.position;
     return t;
