@@ -17,6 +17,46 @@ import {
 } from './types';
 import { OceanWater } from './Water';
 
+interface CameraPreset {
+  backDist: number;
+  height: number;
+  lookAhead: number;
+  lookYOffset: number;
+  baseFov: number;
+}
+
+const CAMERA_PRESETS: Record<CameraMode, CameraPreset> = {
+  chase: {
+    backDist: 16.5,
+    height: 10.2,
+    lookAhead: 16,
+    lookYOffset: 0.8,
+    baseFov: 62,
+  },
+  close: {
+    backDist: 11.2,
+    height: 5.4,
+    lookAhead: 18,
+    lookYOffset: 0.9,
+    baseFov: 66,
+  },
+  overhead: {
+    backDist: 26,
+    height: 25,
+    lookAhead: 12,
+    lookYOffset: 0.5,
+    baseFov: 58,
+  },
+};
+
+function expLerpFactor(rate: number, dt: number): number {
+  return 1 - Math.exp(-rate * dt);
+}
+
+function wrapAngleDelta(delta: number): number {
+  return Math.atan2(Math.sin(delta), Math.cos(delta));
+}
+
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
@@ -63,6 +103,11 @@ export class Game {
   private readonly camCurrentLook = new THREE.Vector3();
   private readonly tempVecA = new THREE.Vector3();
   private readonly tempVecB = new THREE.Vector3();
+  private readonly tempVecC = new THREE.Vector3();
+  private readonly tempVecD = new THREE.Vector3();
+  private camHeading = 0;
+  private camBoatY = 0;
+  private camBoostBlend = 0;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -139,13 +184,20 @@ export class Game {
     this.waveJumpCooldown = 0;
     this.isBoundaryWarningActive = false;
 
-    // Snap camera immediately behind boat so there's no sweeping jump
+    // Snap camera immediately behind boat using active preset so there's no sweeping jump
+    const preset = CAMERA_PRESETS[this.cameraMode];
     const fwd = this.boat.getForwardVector(this.tempVecA);
+    this.camHeading = this.boat.heading;
+    this.camBoatY = this.boat.position.y;
+    this.camBoostBlend = 0;
     this.camCurrentPos
       .copy(this.boat.position)
-      .addScaledVector(fwd, -15)
-      .add(new THREE.Vector3(0, 6.5, 0));
-    this.camCurrentLook.copy(this.boat.position).addScaledVector(fwd, 10);
+      .addScaledVector(fwd, -preset.backDist);
+    this.camCurrentPos.y = this.boat.position.y + preset.height;
+    this.camCurrentLook
+      .copy(this.boat.position)
+      .addScaledVector(fwd, preset.lookAhead);
+    this.camCurrentLook.y = this.boat.position.y + preset.lookYOffset;
   }
 
   public startCountdown(): void {
@@ -301,47 +353,46 @@ export class Game {
       return;
     }
 
-    const fwd = this.boat.getForwardVector(this.tempVecA);
-    let backDist = 14.5;
-    let height = 5.6;
-    let lookAhead = 14;
-    let baseFov = 62;
+    const preset = CAMERA_PRESETS[this.cameraMode];
 
-    if (this.cameraMode === 'close') {
-      backDist = 9.8;
-      height = 3.4;
-      lookAhead = 18;
-      baseFov = 68;
-    } else if (this.cameraMode === 'overhead') {
-      backDist = 26;
-      height = 24;
-      lookAhead = 10;
-      baseFov = 58;
-    }
+    // Smoothly track boat heading, vertical hull elevation, and nitro boost for jitter-free follow
+    this.camHeading += wrapAngleDelta(this.boat.heading - this.camHeading) * expLerpFactor(5.2, dt);
+    this.camBoatY += (this.boat.position.y - this.camBoatY) * expLerpFactor(4.5, dt);
+    this.camBoostBlend += ((isBoosting ? 1 : 0) - this.camBoostBlend) * expLerpFactor(5.0, dt);
 
-    // Dynamic FOV widens with speed and nitro boost
-    const targetFov = baseFov + Math.min(speedMs * 0.25, 11) + (isBoosting ? 7.5 : 0);
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
+    const boatFwd = this.boat.getForwardVector(this.tempVecA);
+    const camFwd = this.tempVecC.set(-Math.sin(this.camHeading), 0, -Math.cos(this.camHeading));
+
+    // Dynamic FOV widens smoothly with speed and nitro boost
+    const targetFov = preset.baseFov + Math.min(speedMs * 0.24, 10.5) + this.camBoostBlend * 7.0;
+    this.camera.fov += (targetFov - this.camera.fov) * expLerpFactor(5.0, dt);
     this.camera.updateProjectionMatrix();
 
     const desiredPos = this.tempVecB
       .copy(this.boat.position)
-      .addScaledVector(fwd, -backDist);
-    desiredPos.y = Math.max(this.water.getWaveHeight(desiredPos.x, desiredPos.z, this.elapsedTime) + 1.6, this.boat.position.y + height);
+      .addScaledVector(camFwd, -preset.backDist);
+    desiredPos.y = Math.max(
+      this.water.getWaveHeight(desiredPos.x, desiredPos.z, this.elapsedTime) + 2.2,
+      this.camBoatY + preset.height
+    );
 
-    // Subtle high-speed water chop shake
-    const shakeAmp = Math.min(speedMs / 60, 1) * (isBoosting ? 0.14 : 0.05);
-    desiredPos.x += Math.sin(this.elapsedTime * 34) * shakeAmp;
-    desiredPos.y += Math.cos(this.elapsedTime * 41) * shakeAmp;
+    // Gentle low-amplitude speed sensation without harsh high-frequency jitter
+    const shakeAmp = Math.min(speedMs / 65, 1) * (0.015 + this.camBoostBlend * 0.045);
+    desiredPos.x += Math.sin(this.elapsedTime * 14) * shakeAmp;
+    desiredPos.y += Math.cos(this.elapsedTime * 17) * shakeAmp;
 
-    const desiredLook = new THREE.Vector3()
-      .copy(this.boat.position)
-      .addScaledVector(fwd, lookAhead);
-    desiredLook.y = this.boat.position.y + 1.2;
+    // Look ahead along a smooth blend of camera heading and boat heading (leads gently into turns)
+    const lookDirX = camFwd.x * 0.65 + boatFwd.x * 0.35;
+    const lookDirZ = camFwd.z * 0.65 + boatFwd.z * 0.35;
+    const lookLen = Math.hypot(lookDirX, lookDirZ) || 1;
+    const desiredLook = this.tempVecD.set(
+      this.boat.position.x + (lookDirX / lookLen) * preset.lookAhead,
+      this.camBoatY + preset.lookYOffset,
+      this.boat.position.z + (lookDirZ / lookLen) * preset.lookAhead
+    );
 
-    const followLerp = 1 - Math.exp(-7.5 * dt);
-    this.camCurrentPos.lerp(desiredPos, followLerp);
-    this.camCurrentLook.lerp(desiredLook, 1 - Math.exp(-10.5 * dt));
+    this.camCurrentPos.lerp(desiredPos, expLerpFactor(6.5, dt));
+    this.camCurrentLook.lerp(desiredLook, expLerpFactor(8.5, dt));
 
     this.camera.position.copy(this.camCurrentPos);
     this.camera.lookAt(this.camCurrentLook);
