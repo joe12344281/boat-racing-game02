@@ -1,6 +1,13 @@
 import * as THREE from 'three';
+import { BOAT_HALF_LENGTH, BOAT_MASS, BOAT_RADIUS } from './Collision';
 import { createSpeedboatMesh } from './Speedboat';
-import type { CheckpointGate, Difficulty, MinimapRacer } from './types';
+import type {
+  CheckpointGate,
+  CollisionBody,
+  Difficulty,
+  MinimapRacer,
+  ObstacleCollider,
+} from './types';
 import type { OceanWater } from './Water';
 
 const DIFFICULTY_RIVAL_SPEEDS: Record<Difficulty, [number, number]> = {
@@ -13,17 +20,35 @@ const CURVE_SAMPLE_COUNT = 360;
 interface RivalBoat {
   mesh: THREE.Group;
   propellers: THREE.Object3D[];
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
   t: number; // 0..1 spline parameter
   lapsCompleted: number;
   baseSpeed: number;
   laneOffset: number;
   color: string;
   heading: number;
+  collisionBody: CollisionBody;
+}
+
+interface BuoyWobble {
+  leftTilt: number;
+  leftTiltVel: number;
+  rightTilt: number;
+  rightTiltVel: number;
+}
+
+function wrapAngleDelta(delta: number): number {
+  let d = delta;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
 }
 
 export class RaceCourse {
   public readonly curve: THREE.CatmullRomCurve3;
   public readonly checkpoints: CheckpointGate[] = [];
+  public readonly obstacleColliders: ObstacleCollider[] = [];
   public readonly totalLaps = 3;
   public readonly startPosition = new THREE.Vector3();
   public startHeading = 0;
@@ -33,9 +58,16 @@ export class RaceCourse {
   private readonly beaconInnerMat: THREE.MeshBasicMaterial;
   private readonly beaconOuterMat: THREE.MeshBasicMaterial;
   private readonly rivals: RivalBoat[] = [];
+  private readonly buoyWobbles: BuoyWobble[] = [];
   private readonly courseLength: number;
   private readonly curveSamples: THREE.Vector3[] = [];
   private difficulty: Difficulty = 'normal';
+
+  // Pre-allocated scratch vectors for zero-allocation rival updates
+  private readonly tempPoint = new THREE.Vector3();
+  private readonly tempTangent = new THREE.Vector3();
+  private readonly tempRight = new THREE.Vector3();
+  private readonly tempTarget = new THREE.Vector3();
 
   // Player race progress
   public currentLap = 1;
@@ -111,6 +143,35 @@ export class RaceCourse {
         leftBasePos,
         rightBasePos,
       });
+
+      this.buoyWobbles.push({
+        leftTilt: 0,
+        leftTiltVel: 0,
+        rightTilt: 0,
+        rightTiltVel: 0,
+      });
+
+      // Solid buoy colliders matching the 1.45m float cylinder while keeping the 34m gate corridor wide open
+      this.obstacleColliders.push({
+        x: leftBasePos.x,
+        z: leftBasePos.z,
+        radius: 1.45,
+        kind: 'buoy',
+        restitution: 0.52,
+        friction: 0.12,
+        gateIndex: i,
+        buoySide: 'left',
+      });
+      this.obstacleColliders.push({
+        x: rightBasePos.x,
+        z: rightBasePos.z,
+        radius: 1.45,
+        kind: 'buoy',
+        restitution: 0.52,
+        friction: 0.12,
+        gateIndex: i,
+        buoySide: 'right',
+      });
     }
 
     // Build floating Start/Finish Gantry Arch at gate 0
@@ -159,12 +220,27 @@ export class RaceCourse {
       this.rivals.push({
         mesh: visuals.root,
         propellers: visuals.propellers,
+        position: new THREE.Vector3(),
+        velocity: new THREE.Vector3(),
         t: 0.992,
         lapsCompleted: -1,
         baseSpeed: cfg.speed,
         laneOffset: cfg.laneOffset,
         color: cfg.color,
         heading: this.startHeading,
+        collisionBody: {
+          x: 0,
+          z: 0,
+          vx: 0,
+          vz: 0,
+          heading: this.startHeading,
+          halfLength: BOAT_HALF_LENGTH,
+          radius: BOAT_RADIUS,
+          mass: BOAT_MASS,
+          impactYawRate: 0,
+          impactRoll: 0,
+          impactPitch: 0,
+        },
       });
     }
 
@@ -256,6 +332,26 @@ export class RaceCourse {
       );
       tower.position.set(side * halfW, 7.4, 0);
       arch.add(tower);
+
+      // Two circle colliders along each 3.4m x 7.0m pontoon/pillar footprint (outside the buoy corridor)
+      for (const zOffset of [-1.8, 1.8]) {
+        const px =
+          gate.center.x +
+          gate.right.x * (side * halfW) +
+          gate.tangent.x * zOffset;
+        const pz =
+          gate.center.z +
+          gate.right.z * (side * halfW) +
+          gate.tangent.z * zOffset;
+        this.obstacleColliders.push({
+          x: px,
+          z: pz,
+          radius: 1.75,
+          kind: 'pillar',
+          restitution: 0.35,
+          friction: 0.25,
+        });
+      }
     }
 
     const crossbar = new THREE.Mesh(
@@ -384,12 +480,184 @@ export class RaceCourse {
     this.nextCheckpointIndex = 1;
     this.passedCountThisLap = 0;
 
+    // Reset buoy wobble state
+    for (let i = 0; i < this.buoyWobbles.length; i++) {
+      const w = this.buoyWobbles[i];
+      w.leftTilt = 0;
+      w.leftTiltVel = 0;
+      w.rightTilt = 0;
+      w.rightTiltVel = 0;
+    }
+
     // Reset AI rivals onto starting grid (just behind start line so first crossing wraps to lap 0)
     this.rivals.forEach((rival, idx) => {
       rival.t = 0.992 - idx * 0.004;
       rival.lapsCompleted = -1;
+      this.curve.getPointAt(rival.t, this.tempPoint);
+      this.curve.getTangentAt(rival.t, this.tempTangent).normalize();
+      this.tempRight
+        .set(-this.tempTangent.z, 0, this.tempTangent.x)
+        .normalize();
+
+      rival.position.set(
+        this.tempPoint.x + this.tempRight.x * rival.laneOffset,
+        0.25,
+        this.tempPoint.z + this.tempRight.z * rival.laneOffset,
+      );
+      rival.velocity.set(0, 0, 0);
+      rival.heading = Math.atan2(-this.tempTangent.x, -this.tempTangent.z);
+
+      const b = rival.collisionBody;
+      b.x = rival.position.x;
+      b.z = rival.position.z;
+      b.vx = 0;
+      b.vz = 0;
+      b.heading = rival.heading;
+      b.impactYawRate = 0;
+      b.impactRoll = 0;
+      b.impactPitch = 0;
+
+      rival.mesh.position.copy(rival.position);
+      rival.mesh.rotation.set(0, rival.heading, 0);
     });
     this.updateBeaconHighlights();
+  }
+
+  public triggerBuoyImpact(
+    gateIndex: number,
+    side: 'left' | 'right',
+    intensity: number,
+  ): void {
+    const wobble = this.buoyWobbles[gateIndex];
+    if (!wobble) return;
+    const kick = THREE.MathUtils.clamp(intensity, 0.2, 1.0) * 5.2;
+    if (side === 'left') {
+      wobble.leftTiltVel = THREE.MathUtils.clamp(
+        wobble.leftTiltVel + kick,
+        -6.5,
+        6.5,
+      );
+    } else {
+      wobble.rightTiltVel = THREE.MathUtils.clamp(
+        wobble.rightTiltVel - kick,
+        -6.5,
+        6.5,
+      );
+    }
+  }
+
+  public getRivalCount(): number {
+    return this.rivals.length;
+  }
+
+  public getRivalBody(index: number): CollisionBody {
+    return this.rivals[index].collisionBody;
+  }
+
+  public updateRivals(dt: number, time: number, isRacing: boolean): void {
+    for (let i = 0; i < this.rivals.length; i++) {
+      const r = this.rivals[i];
+      const b = r.collisionBody;
+
+      // Smoothly decay impact rotational kicks on rivals
+      b.impactYawRate *= Math.exp(-6.0 * dt);
+      b.impactRoll *= Math.exp(-5.0 * dt);
+      b.impactPitch *= Math.exp(-5.5 * dt);
+      if (Math.abs(b.impactYawRate) < 1e-4) b.impactYawRate = 0;
+      if (Math.abs(b.impactRoll) < 1e-4) b.impactRoll = 0;
+      if (Math.abs(b.impactPitch) < 1e-4) b.impactPitch = 0;
+
+      if (isRacing) {
+        const speedWave = 1 + Math.sin(time * 0.7 + i * 2.4) * 0.08;
+        const targetSpeed = r.baseSpeed * speedWave;
+
+        // Steer toward a point ~36m ahead along the rival's lane so collision impulses
+        // visibly deflect the boat before it smoothly recovers onto its racing line
+        const lookAheadT = (r.t + 36 / this.courseLength) % 1;
+        this.curve.getPointAt(lookAheadT, this.tempPoint);
+        this.curve.getTangentAt(lookAheadT, this.tempTangent).normalize();
+        this.tempRight
+          .set(-this.tempTangent.z, 0, this.tempTangent.x)
+          .normalize();
+
+        this.tempTarget.set(
+          this.tempPoint.x + this.tempRight.x * r.laneOffset,
+          0,
+          this.tempPoint.z + this.tempRight.z * r.laneOffset,
+        );
+
+        const toX = this.tempTarget.x - r.position.x;
+        const toZ = this.tempTarget.z - r.position.z;
+        const toLen = Math.hypot(toX, toZ);
+        const dirX = toLen > 0.01 ? toX / toLen : this.tempTangent.x;
+        const dirZ = toLen > 0.01 ? toZ / toLen : this.tempTangent.z;
+
+        const desiredVx = dirX * targetSpeed;
+        const desiredVz = dirZ * targetSpeed;
+        const accelBlend = 1 - Math.exp(-3.4 * dt);
+        r.velocity.x += (desiredVx - r.velocity.x) * accelBlend;
+        r.velocity.z += (desiredVz - r.velocity.z) * accelBlend;
+
+        r.position.x += r.velocity.x * dt;
+        r.position.z += r.velocity.z * dt;
+
+        const speed = Math.hypot(r.velocity.x, r.velocity.z);
+        if (speed > 0.5) {
+          const desiredHeading = Math.atan2(-r.velocity.x, -r.velocity.z);
+          const diff = wrapAngleDelta(desiredHeading - r.heading);
+          r.heading += diff * Math.min(1, dt * 6.5);
+        }
+        r.heading += b.impactYawRate * dt;
+      }
+
+      b.x = r.position.x;
+      b.z = r.position.z;
+      b.vx = r.velocity.x;
+      b.vz = r.velocity.z;
+      b.heading = r.heading;
+    }
+  }
+
+  public syncRivalsAfterCollision(
+    dt: number,
+    time: number,
+    water: OceanWater,
+    isRacing: boolean,
+  ): void {
+    for (let i = 0; i < this.rivals.length; i++) {
+      const r = this.rivals[i];
+      const b = r.collisionBody;
+
+      r.position.x = b.x;
+      r.position.z = b.z;
+      r.velocity.x = b.vx;
+      r.velocity.z = b.vz;
+
+      if (isRacing) {
+        const prevT = r.t;
+        const newT = this.projectPositionToCurveT(r.position, prevT);
+        if (prevT > 0.85 && newT < 0.15) {
+          r.lapsCompleted++;
+        } else if (prevT < 0.15 && newT > 0.85) {
+          r.lapsCompleted--;
+        }
+        r.t = newT;
+      }
+
+      const y = water.getWaveHeight(r.position.x, r.position.z, time) + 0.25;
+      r.position.y = y;
+
+      r.mesh.position.set(r.position.x, y, r.position.z);
+      r.mesh.rotation.set(
+        (isRacing ? 0.11 + Math.sin(time * 3 + i) * 0.04 : 0) + b.impactPitch,
+        r.heading,
+        Math.sin(time * 2.2 + i) * 0.06 + b.impactRoll,
+      );
+
+      for (const prop of r.propellers) {
+        prop.rotation.z += (isRacing ? 28 : 4) * dt;
+      }
+    }
   }
 
   public update(
@@ -404,9 +672,19 @@ export class RaceCourse {
     lapCompleted: boolean;
     raceFinished: boolean;
   } {
-    // Animate bobbing buoys and active checkpoint beacon
+    // Animate bobbing buoys (plus spring-damped impact wobble) and active checkpoint beacon
     for (let i = 0; i < this.checkpoints.length; i++) {
       const gate = this.checkpoints[i];
+      const wobble = this.buoyWobbles[i];
+
+      // Spring-damper for buoy impact wobble
+      wobble.leftTiltVel +=
+        (-32 * wobble.leftTilt - 4.2 * wobble.leftTiltVel) * dt;
+      wobble.leftTilt += wobble.leftTiltVel * dt;
+      wobble.rightTiltVel +=
+        (-32 * wobble.rightTilt - 4.2 * wobble.rightTiltVel) * dt;
+      wobble.rightTilt += wobble.rightTiltVel * dt;
+
       const ly = water.getWaveHeight(
         gate.leftBasePos.x,
         gate.leftBasePos.z,
@@ -419,8 +697,10 @@ export class RaceCourse {
       );
       gate.leftBuoy.position.y = ly - 0.1;
       gate.rightBuoy.position.y = ry - 0.1;
-      gate.leftBuoy.rotation.z = Math.sin(time * 2.1 + i) * 0.12;
-      gate.rightBuoy.rotation.z = Math.cos(time * 2.0 + i) * 0.12;
+      gate.leftBuoy.rotation.z =
+        Math.sin(time * 2.1 + i) * 0.12 + wobble.leftTilt;
+      gate.rightBuoy.rotation.z =
+        Math.cos(time * 2.0 + i) * 0.12 + wobble.rightTilt;
 
       if (i === this.nextCheckpointIndex) {
         gate.beacon.position.y = 9.8 + Math.sin(time * 3.8) * 1.1;
@@ -458,40 +738,6 @@ export class RaceCourse {
       const dx = targetGate.center.x - playerPos.x;
       const dz = targetGate.center.z - playerPos.z;
       this.guideArrow.rotation.y = Math.atan2(-dx, -dz);
-    }
-
-    // Update AI rivals
-    for (let i = 0; i < this.rivals.length; i++) {
-      const r = this.rivals[i];
-      if (isRacing) {
-        const speedWave = 1 + Math.sin(time * 0.7 + i * 2.4) * 0.08;
-        const deltaT = (r.baseSpeed * speedWave * dt) / this.courseLength;
-        const prevT = r.t;
-        r.t = (r.t + deltaT) % 1;
-        if (prevT > 0.9 && r.t < 0.1) {
-          r.lapsCompleted++;
-        }
-      }
-
-      const pt = this.curve.getPointAt(r.t);
-      const tan = this.curve.getTangentAt(r.t).normalize();
-      const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
-
-      const x = pt.x + right.x * r.laneOffset;
-      const z = pt.z + right.z * r.laneOffset;
-      const y = water.getWaveHeight(x, z, time) + 0.25;
-      r.heading = Math.atan2(-tan.x, -tan.z);
-
-      r.mesh.position.set(x, y, z);
-      r.mesh.rotation.set(
-        isRacing ? 0.11 + Math.sin(time * 3 + i) * 0.04 : 0,
-        r.heading,
-        Math.sin(time * 2.2 + i) * 0.06,
-      );
-
-      for (const prop of r.propellers) {
-        prop.rotation.z += (isRacing ? 28 : 4) * dt;
-      }
     }
 
     // Check player checkpoint gate crossing

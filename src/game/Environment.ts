@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { IslandCollider } from './types';
+import type { ObstacleCollider } from './types';
 
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldDir;
@@ -45,7 +45,7 @@ export class Environment {
   ).normalize();
   public readonly fogColor = new THREE.Color(0x9fd6f4);
   public readonly fogDensity = 0.00145;
-  public readonly colliders: IslandCollider[] = [];
+  public readonly colliders: ObstacleCollider[] = [];
 
   private readonly skyMesh: THREE.Mesh;
   private readonly clouds: THREE.Group[] = [];
@@ -199,7 +199,14 @@ export class Environment {
       }
 
       scene.add(group);
-      this.colliders.push({ x: spec.x, z: spec.z, radius: spec.radius + 4 });
+      this.colliders.push({
+        x: spec.x,
+        z: spec.z,
+        radius: spec.radius + 1.5,
+        kind: 'island',
+        restitution: 0.28,
+        friction: 0.34,
+      });
     }
   }
 

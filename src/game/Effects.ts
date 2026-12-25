@@ -462,6 +462,44 @@ export class WaterEffects {
     (this.wakeGeo.attributes.uv as THREE.BufferAttribute).needsUpdate = true;
   }
 
+  /**
+   * Emits a bounded water splash/spray burst at a collision contact point using the
+   * pre-allocated spray particle pool (zero per-call heap allocations).
+   */
+  public emitImpactSplash(
+    x: number,
+    y: number,
+    z: number,
+    intensity: number,
+    nx: number,
+    nz: number,
+  ): void {
+    const clamped = THREE.MathUtils.clamp(intensity, 0.15, 1.0);
+    const count = Math.round(10 + clamped * 18);
+    const tx = -nz;
+    const tz = nx;
+
+    for (let i = 0; i < count; i++) {
+      const fan = (Math.random() - 0.5) * 2.0;
+      const outSpeed = (3.5 + Math.random() * 8.5) * (0.55 + clamped * 0.75);
+      const sideSpeed =
+        fan * (2.5 + Math.random() * 5.0) * (0.5 + clamped * 0.7);
+      const upSpeed = (4.2 + Math.random() * 6.5) * (0.5 + clamped * 0.8);
+
+      this.spawnSpray(
+        x + (Math.random() - 0.5) * 1.1,
+        y + 0.2 + Math.random() * 0.45,
+        z + (Math.random() - 0.5) * 1.1,
+        nx * outSpeed + tx * sideSpeed,
+        upSpeed,
+        nz * outSpeed + tz * sideSpeed,
+        0.38 + Math.random() * 0.34,
+        0.75 + clamped * 0.65,
+        1.15 + clamped * 0.5,
+      );
+    }
+  }
+
   public clear(): void {
     this.wakeSamples.length = 0;
     this.wakeGeo.setDrawRange(0, 0);
