@@ -150,12 +150,17 @@ export class OceanWater {
   public readonly mesh: THREE.Mesh;
   private readonly material: THREE.ShaderMaterial;
   private readonly gridSnap = 12;
+  private readonly size = 1400;
+  private currentSegments = 160;
 
   constructor(sunDirection: THREE.Vector3, fogColor: THREE.Color, fogDensity: number) {
     // High-resolution local ocean sheet that snaps with the boat for an infinite sea
-    const size = 1400;
-    const segments = 160;
-    const geometry = new THREE.PlaneGeometry(size, size, segments, segments);
+    const geometry = new THREE.PlaneGeometry(
+      this.size,
+      this.size,
+      this.currentSegments,
+      this.currentSegments
+    );
     geometry.rotateX(-Math.PI / 2);
 
     this.material = new THREE.ShaderMaterial({
@@ -171,6 +176,18 @@ export class OceanWater {
 
     this.mesh = new THREE.Mesh(geometry, this.material);
     this.mesh.frustumCulled = false;
+  }
+
+  public setSegments(segments: number): void {
+    const nextSegments = Math.max(16, Math.floor(segments));
+    if (nextSegments === this.currentSegments) return;
+
+    const oldGeometry = this.mesh.geometry;
+    const geometry = new THREE.PlaneGeometry(this.size, this.size, nextSegments, nextSegments);
+    geometry.rotateX(-Math.PI / 2);
+    this.mesh.geometry = geometry;
+    oldGeometry.dispose();
+    this.currentSegments = nextSegments;
   }
 
   public update(time: number, focusX: number, focusZ: number): void {

@@ -17,12 +17,20 @@ import {
   BoatInput,
   CameraMode,
   Difficulty,
+  GRAPHICS_PRESETS,
   GamePhase,
+  GraphicsQuality,
   ObstacleCollider,
   ObstacleKind,
   RaceSnapshot,
 } from './types';
 import { OceanWater } from './Water';
+
+const GRAPHICS_QUALITY_STORAGE_KEY = 'hydroveloce_graphics_quality';
+
+function isGraphicsQuality(value: string | null): value is GraphicsQuality {
+  return value === 'low' || value === 'medium' || value === 'high';
+}
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
@@ -44,6 +52,8 @@ export class Game {
   private phase: GamePhase = 'menu';
   private pausedFromPhase: 'countdown' | 'racing' = 'racing';
   private cameraMode: CameraMode = 'chase';
+  private graphicsQuality: GraphicsQuality = 'high';
+  private lastFullscreenState = false;
   private keys = new Set<string>();
 
   private elapsedTime = 0;
@@ -81,20 +91,24 @@ export class Game {
   private readonly tempVecB = new THREE.Vector3();
 
   constructor(container: HTMLElement) {
+    const initialQuality = this.loadSavedGraphicsQuality();
+    const initialPreset = GRAPHICS_PRESETS[initialQuality];
+    this.graphicsQuality = initialQuality;
+
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: initialQuality !== 'low',
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initialPreset.pixelRatioCap));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = initialPreset.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.setAttribute('role', 'application');
     this.renderer.domElement.setAttribute('aria-label', 'HydroVeloce 3D speedboat racing canvas');
     this.renderer.domElement.textContent =
-      'Interactive 3D speedboat racing course. Use W/S or Up/Down to throttle, A/D or Left/Right to steer, Shift or Space for nitro boost, R to reset, C to switch camera, M to mute, and Escape or P to pause.';
+      'Interactive 3D speedboat racing course. Use W/S or Up/Down to throttle, A/D or Left/Right to steer, Shift or Space for nitro boost, R to reset, C to switch camera, M to mute, Q to cycle graphics quality, F to toggle fullscreen, and Escape or P to pause.';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -130,7 +144,15 @@ export class Game {
       onToggleCamera: () => this.cycleCamera(),
       onToggleMute: () => this.audio.toggleMute(),
       onSelectDifficulty: (difficulty: Difficulty) => this.course.setDifficulty(difficulty),
+      onSelectQuality: (quality: GraphicsQuality) => this.setGraphicsQuality(quality),
+      onCycleQuality: () => this.cycleGraphicsQuality(),
+      onToggleFullscreen: () => this.toggleFullscreen(),
     });
+
+    this.setGraphicsQuality(initialQuality, { persist: false, announce: false });
+    this.lastFullscreenState = this.isFullscreenActive();
+    this.hud.setFullscreenSupported(this.isFullscreenSupported());
+    this.hud.setFullscreenState(this.lastFullscreenState);
 
     this.resetBoatToStart();
     this.bindEvents();
@@ -220,6 +242,93 @@ export class Game {
     this.renderer.setSize(w, h);
   };
 
+  private loadSavedGraphicsQuality(): GraphicsQuality {
+    try {
+      const saved = window.localStorage.getItem(GRAPHICS_QUALITY_STORAGE_KEY);
+      if (isGraphicsQuality(saved)) {
+        return saved;
+      }
+    } catch {
+      // Ignore storage errors (e.g., private browsing SecurityError)
+    }
+    return 'high';
+  }
+
+  private saveGraphicsQuality(quality: GraphicsQuality): void {
+    try {
+      window.localStorage.setItem(GRAPHICS_QUALITY_STORAGE_KEY, quality);
+    } catch {
+      // Ignore storage errors (e.g., QuotaExceededError or SecurityError)
+    }
+  }
+
+  public setGraphicsQuality(
+    quality: GraphicsQuality,
+    options?: { persist?: boolean; announce?: boolean }
+  ): void {
+    const preset = GRAPHICS_PRESETS[quality];
+    this.graphicsQuality = quality;
+
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pixelRatioCap));
+    this.renderer.shadowMap.enabled = preset.shadowsEnabled;
+    this.renderer.shadowMap.needsUpdate = true;
+
+    this.environment.setShadowConfig(preset.shadowsEnabled, preset.shadowMapSize);
+    this.water.setSegments(preset.oceanSegments);
+    this.effects.setSprayBudget(preset.maxSprayParticles, preset.sprayRateScale);
+    this.hud.setGraphicsQuality(quality);
+
+    if (options?.persist !== false) {
+      this.saveGraphicsQuality(quality);
+    }
+
+    if (options?.announce !== false) {
+      this.hud.showBanner(`GRAPHICS: ${preset.label.toUpperCase()}`);
+      this.announcer.announceStatus(`Graphics quality: ${preset.label}`);
+    }
+  }
+
+  private cycleGraphicsQuality(): void {
+    const order: GraphicsQuality[] = ['low', 'medium', 'high'];
+    const idx = order.indexOf(this.graphicsQuality);
+    this.setGraphicsQuality(order[(idx + 1) % order.length]);
+  }
+
+  private isFullscreenSupported(): boolean {
+    return Boolean(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+  }
+
+  private isFullscreenActive(): boolean {
+    return Boolean(document.fullscreenElement);
+  }
+
+  private syncFullscreenState(announce = true): void {
+    const isFullscreen = this.isFullscreenActive();
+    if (isFullscreen === this.lastFullscreenState) return;
+    this.lastFullscreenState = isFullscreen;
+    this.hud.setFullscreenState(isFullscreen);
+    this.handleResize();
+    if (announce) {
+      this.hud.showBanner(isFullscreen ? 'FULLSCREEN: ON' : 'FULLSCREEN: OFF');
+      this.announcer.announceStatus(isFullscreen ? 'Fullscreen enabled' : 'Fullscreen exited');
+    }
+  }
+
+  public toggleFullscreen(): void {
+    if (!this.isFullscreenSupported()) return;
+
+    try {
+      const result = this.isFullscreenActive()
+        ? document.exitFullscreen?.()
+        : document.documentElement.requestFullscreen?.();
+      if (result && typeof result.then === 'function') {
+        result.then(() => this.syncFullscreenState(true)).catch(() => {});
+      }
+    } catch {
+      // Ignore synchronous fullscreen rejection errors
+    }
+  }
+
   private cycleCamera(): void {
     const order: CameraMode[] = ['chase', 'close', 'overhead'];
     const idx = order.indexOf(this.cameraMode);
@@ -248,9 +357,17 @@ export class Game {
       } else if (e.code === 'KeyM') {
         const muted = this.audio.toggleMute();
         this.hud.setMuteState(muted);
+      } else if (e.code === 'KeyQ') {
+        this.cycleGraphicsQuality();
+      } else if (e.code === 'KeyF') {
+        this.toggleFullscreen();
       } else if (e.code === 'Enter' && (this.phase === 'menu' || this.phase === 'finished')) {
         this.startCountdown();
       }
+    });
+
+    document.addEventListener('fullscreenchange', () => {
+      this.syncFullscreenState(true);
     });
 
     window.addEventListener('keyup', (e) => {
@@ -279,6 +396,10 @@ export class Game {
     this.renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.isContextLost = false;
       this.hud.setContextLost(false);
+      const preset = GRAPHICS_PRESETS[this.graphicsQuality];
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pixelRatioCap));
+      this.renderer.shadowMap.enabled = preset.shadowsEnabled;
+      this.renderer.shadowMap.needsUpdate = true;
       this.handleResize();
       this.lastFrameMs = performance.now();
       this.startLoop();

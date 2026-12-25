@@ -251,6 +251,30 @@ export class Environment {
     }
   }
 
+  public setShadowConfig(enabled: boolean, mapSize: number): void {
+    this.sunLight.castShadow = enabled;
+
+    if (!enabled || mapSize <= 0) {
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+      return;
+    }
+
+    if (
+      this.sunLight.shadow.mapSize.x !== mapSize ||
+      this.sunLight.shadow.mapSize.y !== mapSize
+    ) {
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+      this.sunLight.shadow.mapSize.set(mapSize, mapSize);
+      this.sunLight.shadow.needsUpdate = true;
+    }
+  }
+
   public update(dt: number, focusPos: THREE.Vector3): void {
     this.skyMesh.position.copy(focusPos);
 

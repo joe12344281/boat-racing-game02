@@ -10,6 +10,48 @@ export type CameraMode = 'chase' | 'close' | 'overhead';
 
 export type Difficulty = 'normal' | 'hard';
 
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
+export interface GraphicsPreset {
+  label: string;
+  pixelRatioCap: number;
+  shadowsEnabled: boolean;
+  shadowMapSize: number;
+  oceanSegments: number;
+  maxSprayParticles: number;
+  sprayRateScale: number;
+}
+
+export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
+  low: {
+    label: 'Low',
+    pixelRatioCap: 1,
+    shadowsEnabled: false,
+    shadowMapSize: 0,
+    oceanSegments: 64,
+    maxSprayParticles: 96,
+    sprayRateScale: 0.45,
+  },
+  medium: {
+    label: 'Medium',
+    pixelRatioCap: 1.5,
+    shadowsEnabled: true,
+    shadowMapSize: 512,
+    oceanSegments: 112,
+    maxSprayParticles: 192,
+    sprayRateScale: 0.7,
+  },
+  high: {
+    label: 'High',
+    pixelRatioCap: 2,
+    shadowsEnabled: true,
+    shadowMapSize: 1024,
+    oceanSegments: 160,
+    maxSprayParticles: 320,
+    sprayRateScale: 1,
+  },
+};
+
 export interface BoatInput {
   throttle: number; // -1 to 1
   steer: number; // -1 (left) to 1 (right)

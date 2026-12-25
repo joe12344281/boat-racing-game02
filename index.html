@@ -256,6 +256,29 @@
                 </svg>
                 <span class="utility-key mono">M</span>
               </button>
+              <div id="divider-fullscreen" class="pill-divider" aria-hidden="true"></div>
+              <button
+                id="btn-fullscreen"
+                class="utility-btn"
+                type="button"
+                aria-label="Enter Fullscreen"
+                aria-pressed="false"
+                title="Enter Fullscreen (F)"
+              >
+                <svg id="icon-fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="15 3 21 3 21 9"></polyline>
+                  <polyline points="9 21 3 21 3 15"></polyline>
+                  <line x1="21" y1="3" x2="14" y2="10"></line>
+                  <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+                <svg id="icon-fs-exit" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="4 14 10 14 10 20"></polyline>
+                  <polyline points="20 10 14 10 14 4"></polyline>
+                  <line x1="14" y1="10" x2="21" y2="3"></line>
+                  <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+                <span class="utility-key mono">F</span>
+              </button>
             </div>
           </div>
 
@@ -437,6 +460,12 @@
             <button id="btn-pause-mute" class="secondary-btn mono" type="button">
               AUDIO: ON
             </button>
+            <button id="btn-pause-quality" class="secondary-btn mono" type="button">
+              GRAPHICS: HIGH
+            </button>
+            <button id="btn-pause-fullscreen" class="secondary-btn mono" type="button">
+              FULLSCREEN: OFF
+            </button>
           </div>
 
           <div class="modal-actions">
@@ -502,6 +531,36 @@
                 aria-pressed="false"
               >
                 Hard
+              </button>
+            </div>
+          </div>
+
+          <div class="quality-selector" role="group" aria-label="Graphics quality">
+            <span class="mono-label label-muted">GRAPHICS QUALITY</span>
+            <div class="quality-toggle">
+              <button
+                id="btn-quality-low"
+                class="quality-btn mono"
+                type="button"
+                aria-pressed="false"
+              >
+                Low
+              </button>
+              <button
+                id="btn-quality-medium"
+                class="quality-btn mono"
+                type="button"
+                aria-pressed="false"
+              >
+                Medium
+              </button>
+              <button
+                id="btn-quality-high"
+                class="quality-btn is-active mono"
+                type="button"
+                aria-pressed="true"
+              >
+                High
               </button>
             </div>
           </div>

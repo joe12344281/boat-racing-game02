@@ -5,6 +5,8 @@ import {
   BoatTelemetry,
   CheckpointGate,
   Difficulty,
+  GRAPHICS_PRESETS,
+  GraphicsQuality,
   MinimapRacer,
   RaceSnapshot,
 } from './types';
@@ -76,6 +78,9 @@ export interface HUDCallbacks {
   onToggleCamera: () => void;
   onToggleMute: () => boolean;
   onSelectDifficulty: (difficulty: Difficulty) => void;
+  onSelectQuality: (quality: GraphicsQuality) => void;
+  onCycleQuality: () => void;
+  onToggleFullscreen: () => void;
 }
 
 interface MinimapBounds {
@@ -108,6 +113,9 @@ export class HUD {
 
   private readonly diffNormalBtn: HTMLButtonElement;
   private readonly diffHardBtn: HTMLButtonElement;
+  private readonly qualityLowBtn: HTMLButtonElement;
+  private readonly qualityMediumBtn: HTMLButtonElement;
+  private readonly qualityHighBtn: HTMLButtonElement;
 
   private readonly speedEl: HTMLElement;
   private readonly speedArcEl: SVGPathElement;
@@ -134,6 +142,8 @@ export class HUD {
   private readonly pauseTimeEl: HTMLElement;
   private readonly pauseCameraBtn: HTMLButtonElement;
   private readonly pauseMuteBtn: HTMLButtonElement;
+  private readonly pauseQualityBtn: HTMLButtonElement;
+  private readonly pauseFullscreenBtn: HTMLButtonElement;
 
   private readonly touchControlButtons = new Map<TouchControlAction, HTMLButtonElement>();
   private readonly activeTouchPointers = new Map<number, TouchControlAction>();
@@ -147,6 +157,10 @@ export class HUD {
   private readonly muteBtn: HTMLButtonElement;
   private readonly soundOnIcon: Element;
   private readonly soundOffIcon: Element;
+  private readonly fullscreenDivider: HTMLElement;
+  private readonly fullscreenBtn: HTMLButtonElement;
+  private readonly fsEnterIcon: Element;
+  private readonly fsExitIcon: Element;
 
   private readonly minimapCanvas: HTMLCanvasElement;
   private readonly minimapCtx: CanvasRenderingContext2D;
@@ -182,6 +196,9 @@ export class HUD {
 
     this.diffNormalBtn = document.getElementById('btn-diff-normal') as HTMLButtonElement;
     this.diffHardBtn = document.getElementById('btn-diff-hard') as HTMLButtonElement;
+    this.qualityLowBtn = document.getElementById('btn-quality-low') as HTMLButtonElement;
+    this.qualityMediumBtn = document.getElementById('btn-quality-medium') as HTMLButtonElement;
+    this.qualityHighBtn = document.getElementById('btn-quality-high') as HTMLButtonElement;
 
     this.speedEl = document.getElementById('hud-speed')!;
     this.speedArcEl = document.getElementById('hud-speed-arc') as unknown as SVGPathElement;
@@ -214,6 +231,8 @@ export class HUD {
     this.pauseTimeEl = document.getElementById('pause-time')!;
     this.pauseCameraBtn = document.getElementById('btn-pause-camera') as HTMLButtonElement;
     this.pauseMuteBtn = document.getElementById('btn-pause-mute') as HTMLButtonElement;
+    this.pauseQualityBtn = document.getElementById('btn-pause-quality') as HTMLButtonElement;
+    this.pauseFullscreenBtn = document.getElementById('btn-pause-fullscreen') as HTMLButtonElement;
 
     this.finishPositionEl = document.getElementById('finish-position')!;
     this.finishTimeEl = document.getElementById('finish-time')!;
@@ -223,6 +242,10 @@ export class HUD {
     this.muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
     this.soundOnIcon = document.getElementById('icon-sound-on')!;
     this.soundOffIcon = document.getElementById('icon-sound-off')!;
+    this.fullscreenDivider = document.getElementById('divider-fullscreen')!;
+    this.fullscreenBtn = document.getElementById('btn-fullscreen') as HTMLButtonElement;
+    this.fsEnterIcon = document.getElementById('icon-fs-enter')!;
+    this.fsExitIcon = document.getElementById('icon-fs-exit')!;
 
     // High-DPI minimap canvas setup
     this.minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
@@ -262,6 +285,14 @@ export class HUD {
     };
     this.diffNormalBtn.addEventListener('click', () => selectDifficulty('normal'));
     this.diffHardBtn.addEventListener('click', () => selectDifficulty('hard'));
+
+    this.qualityLowBtn.addEventListener('click', () => callbacks.onSelectQuality('low'));
+    this.qualityMediumBtn.addEventListener('click', () => callbacks.onSelectQuality('medium'));
+    this.qualityHighBtn.addEventListener('click', () => callbacks.onSelectQuality('high'));
+    this.pauseQualityBtn.addEventListener('click', callbacks.onCycleQuality);
+
+    this.fullscreenBtn.addEventListener('click', callbacks.onToggleFullscreen);
+    this.pauseFullscreenBtn.addEventListener('click', callbacks.onToggleFullscreen);
 
     this.initTouchControls();
   }
@@ -386,6 +417,42 @@ export class HUD {
     this.soundOnIcon.classList.toggle('hidden', muted);
     this.soundOffIcon.classList.toggle('hidden', !muted);
     this.pauseMuteBtn.textContent = muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    const buttons: Array<[GraphicsQuality, HTMLButtonElement]> = [
+      ['low', this.qualityLowBtn],
+      ['medium', this.qualityMediumBtn],
+      ['high', this.qualityHighBtn],
+    ];
+    for (const [key, btn] of buttons) {
+      const isActive = key === quality;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    }
+    const label = GRAPHICS_PRESETS[quality].label.toUpperCase();
+    this.pauseQualityBtn.textContent = `GRAPHICS: ${label}`;
+  }
+
+  public setFullscreenSupported(supported: boolean): void {
+    this.fullscreenDivider.classList.toggle('hidden', !supported);
+    this.fullscreenBtn.classList.toggle('hidden', !supported);
+    this.fullscreenBtn.disabled = !supported;
+    this.pauseFullscreenBtn.classList.toggle('hidden', !supported);
+    this.pauseFullscreenBtn.disabled = !supported;
+  }
+
+  public setFullscreenState(isFullscreen: boolean): void {
+    this.fullscreenBtn.classList.toggle('is-active', isFullscreen);
+    this.fullscreenBtn.setAttribute('aria-pressed', String(isFullscreen));
+    this.fullscreenBtn.setAttribute(
+      'aria-label',
+      isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'
+    );
+    this.fullscreenBtn.title = isFullscreen ? 'Exit Fullscreen (F)' : 'Enter Fullscreen (F)';
+    this.fsEnterIcon.classList.toggle('hidden', isFullscreen);
+    this.fsExitIcon.classList.toggle('hidden', !isFullscreen);
+    this.pauseFullscreenBtn.textContent = isFullscreen ? 'FULLSCREEN: ON' : 'FULLSCREEN: OFF';
   }
 
   public setContextLost(lost: boolean): void {
