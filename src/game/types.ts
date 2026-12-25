@@ -10,6 +10,44 @@ export type CameraMode = 'chase' | 'close' | 'overhead';
 
 export type Difficulty = 'normal' | 'hard';
 
+export type MedalTier = 'none' | 'bronze' | 'silver' | 'gold';
+
+export interface MedalTargets {
+  gold: number;
+  silver: number;
+  bronze: number;
+}
+
+/**
+ * Compact pose sample tuple: [lapElapsedSec, x, y, z, heading, pitch, roll]
+ */
+export type GhostSampleTuple = [number, number, number, number, number, number, number];
+
+export interface GhostRecording {
+  lapTime: number;
+  sampleHz: number;
+  samples: GhostSampleTuple[];
+}
+
+export interface DifficultyRecord {
+  bestLapTime: number | null;
+  bestRaceTime: number | null;
+  bestLapSplits: number[] | null;
+  bestMedal: MedalTier;
+  ghost: GhostRecording | null;
+}
+
+export interface MenuRecordsSummary {
+  difficulty: Difficulty;
+  bestLapTime: number | null;
+  bestRaceTime: number | null;
+  bestMedal: MedalTier;
+  medalTargets: MedalTargets;
+  ghostEnabled: boolean;
+  hasGhost: boolean;
+  hasAnyRecords: boolean;
+}
+
 export interface BoatInput {
   throttle: number; // -1 to 1
   steer: number; // -1 (left) to 1 (right)
@@ -71,6 +109,7 @@ export interface CheckpointGate {
 
 export interface RaceSnapshot {
   phase: GamePhase;
+  difficulty: Difficulty;
   lap: number;
   totalLaps: number;
   checkpoint: number;
@@ -80,12 +119,22 @@ export interface RaceSnapshot {
   totalRacers: number;
   raceTime: number;
   bestLapTime: number | null;
+  bestRaceTime: number | null;
+  bestMedal: MedalTier;
   splitDelta: number | null;
   topSpeedKnots: number;
   countdownValue: string;
   cameraMode: CameraMode;
   showBoundaryWarning: boolean;
   elapsedTime: number;
+  ghostEnabled: boolean;
+  hasGhost: boolean;
+  runBestLapTime: number | null;
+  isNewBestLap: boolean;
+  bestLapDelta: number | null;
+  isNewBestRace: boolean;
+  bestRaceDelta: number | null;
+  earnedMedal: MedalTier;
 }
 
 export interface MinimapRacer {

@@ -116,7 +116,10 @@
 
             <div class="telemetry-best-row mono">
               <span class="best-label">BEST</span>
-              <span class="best-value" id="hud-best-lap">--:--.--</span>
+              <div class="best-right">
+                <span class="ghost-indicator hidden" id="hud-ghost-indicator">GHOST</span>
+                <span class="best-value" id="hud-best-lap">--:--.--</span>
+              </div>
             </div>
           </section>
 
@@ -437,6 +440,9 @@
             <button id="btn-pause-mute" class="secondary-btn mono" type="button">
               AUDIO: ON
             </button>
+            <button id="btn-pause-ghost" class="secondary-btn pause-ghost-btn mono" type="button" aria-pressed="true">
+              GHOST: ON
+            </button>
           </div>
 
           <div class="modal-actions">
@@ -506,6 +512,60 @@
             </div>
           </div>
 
+          <section class="records-panel" aria-label="Personal best records and medals">
+            <div class="records-stats-row">
+              <div class="record-cell">
+                <span class="mono-label label-muted">BEST LAP</span>
+                <span class="record-val record-val-cyan mono" id="menu-best-lap">--:--.--</span>
+              </div>
+              <div class="record-cell">
+                <span class="mono-label label-muted">BEST RACE</span>
+                <span class="record-val mono" id="menu-best-race">--:--.--</span>
+              </div>
+              <div class="record-cell">
+                <span class="mono-label label-muted">MEDAL</span>
+                <span class="medal-chip medal-none mono" id="menu-best-medal">NONE</span>
+              </div>
+            </div>
+
+            <div class="medal-targets-row mono" aria-label="3-lap medal target times">
+              <span class="target-item target-gold">GOLD <strong id="menu-target-gold">01:15.00</strong></span>
+              <span class="target-sep" aria-hidden="true">·</span>
+              <span class="target-item target-silver">SILVER <strong id="menu-target-silver">01:25.00</strong></span>
+              <span class="target-sep" aria-hidden="true">·</span>
+              <span class="target-item target-bronze">BRONZE <strong id="menu-target-bronze">01:40.00</strong></span>
+            </div>
+
+            <div class="records-actions-row">
+              <button
+                id="btn-menu-ghost"
+                class="records-toggle-btn is-active mono"
+                type="button"
+                aria-pressed="true"
+              >
+                GHOST: ON
+              </button>
+              <div class="clear-records-wrap">
+                <button id="btn-clear-records" class="records-clear-btn mono" type="button">
+                  CLEAR RECORDS
+                </button>
+                <div
+                  id="clear-records-confirm"
+                  class="clear-confirm-group hidden"
+                  role="group"
+                  aria-label="Confirm clearing saved records"
+                >
+                  <button id="btn-clear-records-yes" class="records-clear-confirm-btn mono" type="button">
+                    CONFIRM CLEAR
+                  </button>
+                  <button id="btn-clear-records-no" class="records-clear-cancel-btn mono" type="button">
+                    CANCEL
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <button id="btn-start" class="primary-btn" type="button">START RACE</button>
         </div>
       </div>
@@ -515,14 +575,20 @@
         <div class="modal-card finish-card">
           <div class="badge mono" id="finish-badge">RACE COMPLETE</div>
           <h2 class="finish-title" id="finish-position">1st Place</h2>
+          <div class="finish-medal-row">
+            <span class="medal-badge medal-none mono" id="finish-medal">NO MEDAL</span>
+            <span class="finish-medal-hint mono hidden" id="finish-medal-hint"></span>
+          </div>
           <div class="stats-grid">
             <div class="stat-box">
               <span class="mono-label label-muted">TOTAL TIME</span>
               <span class="stat-val mono" id="finish-time">00:00.00</span>
+              <span class="stat-delta mono hidden" id="finish-race-delta"></span>
             </div>
             <div class="stat-box">
               <span class="mono-label label-cyan">BEST LAP</span>
               <span class="stat-val stat-val-cyan mono" id="finish-best-lap">00:00.00</span>
+              <span class="stat-delta mono hidden" id="finish-lap-delta"></span>
             </div>
             <div class="stat-box">
               <span class="mono-label label-amber">TOP SPEED</span>
