@@ -132,11 +132,13 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     color += vec3(1.0, 0.96, 0.86) * specTight * 1.45;
     color += vec3(0.95, 0.92, 0.82) * specBroad * 0.22;
 
-    // Subtle animated foam on highest wave crests
-    float foamNoise =
-      sin(vWorldPos.x * 0.42 + uTime * 1.3) * cos(vWorldPos.z * 0.46 - uTime * 1.1) * 0.5 + 0.5;
-    float foamMask = smoothstep(0.74, 0.98, vCrest + foamNoise * 0.16) * (0.45 + 0.55 * rippleFade);
-    color = mix(color, vec3(0.92, 0.97, 1.0), foamMask * 0.52);
+    // Subtle animated foam on highest wave crests (foamNoise * 0.16 <= 0.16, so vCrest <= 0.58 always yields 0)
+    if (vCrest > 0.58) {
+      float foamNoise =
+        sin(vWorldPos.x * 0.42 + uTime * 1.3) * cos(vWorldPos.z * 0.46 - uTime * 1.1) * 0.5 + 0.5;
+      float foamMask = smoothstep(0.74, 0.98, vCrest + foamNoise * 0.16) * (0.45 + 0.55 * rippleFade);
+      color = mix(color, vec3(0.92, 0.97, 1.0), foamMask * 0.52);
+    }
 
     // Exponential squared atmospheric fog matching scene horizon
     float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
