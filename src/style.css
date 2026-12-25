@@ -683,6 +683,25 @@ kbd {
   overflow-y: auto;
 }
 
+dialog.overlay {
+  margin: 0;
+  border: none;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  color: inherit;
+}
+
+dialog.overlay:not([open]) {
+  display: none;
+}
+
+dialog.overlay::backdrop {
+  background: radial-gradient(circle at center, rgba(15, 23, 42, 0.35), rgba(2, 6, 23, 0.74));
+}
+
 .modal-card {
   width: 100%;
   max-width: 500px;
@@ -948,6 +967,17 @@ kbd {
   background: rgba(255, 255, 255, 0.08);
   border-color: rgba(255, 184, 0, 0.45);
   color: var(--accent-amber-soft);
+}
+
+.primary-btn:focus-visible,
+.secondary-btn:focus-visible,
+.ghost-btn:focus-visible,
+.diff-btn:focus-visible,
+.pause-btn:focus-visible,
+.utility-btn:focus-visible {
+  outline: 2px solid #FFFFFF;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #020617, 0 0 12px rgba(0, 229, 255, 0.55);
 }
 
 .finish-title {

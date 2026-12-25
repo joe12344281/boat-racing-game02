@@ -11,7 +11,11 @@ function showWebGLFallback(): void {
     'context-lost-banner',
   ];
   for (const id of overlayIds) {
-    document.getElementById(id)?.classList.add('hidden');
+    const el = document.getElementById(id);
+    if (el instanceof HTMLDialogElement && el.open) {
+      el.close();
+    }
+    el?.classList.add('hidden');
   }
 
   const fallback = document.getElementById('webgl-fallback');
