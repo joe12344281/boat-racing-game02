@@ -228,18 +228,36 @@ export class Game {
     this.announcer.announceStatus(`Camera: ${this.cameraMode}`);
   }
 
+  private isInteractiveElement(el: Element | null): boolean {
+    if (!el) return false;
+    const tag = el.tagName.toLowerCase();
+    return (
+      tag === 'button' ||
+      tag === 'a' ||
+      tag === 'input' ||
+      tag === 'select' ||
+      tag === 'textarea'
+    );
+  }
+
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResize);
 
     window.addEventListener('keydown', (e) => {
       if (this.isContextLost) return;
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+      const isActiveRacePhase = this.phase === 'racing' || this.phase === 'countdown';
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) ||
+        (e.code === 'Space' && isActiveRacePhase)
+      ) {
         e.preventDefault();
       }
       this.keys.add(e.code);
 
       if (e.repeat) return;
-      if ((e.code === 'Escape' || e.code === 'KeyP') && (this.phase === 'racing' || this.phase === 'countdown' || this.phase === 'paused')) {
+      if (e.code === 'KeyP' && (isActiveRacePhase || this.phase === 'paused')) {
+        this.togglePause();
+      } else if (e.code === 'Escape' && isActiveRacePhase) {
         this.togglePause();
       } else if (e.code === 'KeyC' && this.phase !== 'menu') {
         this.cycleCamera();
@@ -248,7 +266,11 @@ export class Game {
       } else if (e.code === 'KeyM') {
         const muted = this.audio.toggleMute();
         this.hud.setMuteState(muted);
-      } else if (e.code === 'Enter' && (this.phase === 'menu' || this.phase === 'finished')) {
+      } else if (
+        e.code === 'Enter' &&
+        (this.phase === 'menu' || this.phase === 'finished') &&
+        !this.isInteractiveElement(document.activeElement)
+      ) {
         this.startCountdown();
       }
     });

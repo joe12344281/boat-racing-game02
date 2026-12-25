@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ModalManager } from './ModalManager';
 import {
   ARENA_BOUNDARY_RADIUS,
   BoatInput,
@@ -86,9 +87,7 @@ interface MinimapBounds {
 
 export class HUD {
   private readonly hudEl: HTMLElement;
-  private readonly menuOverlay: HTMLElement;
-  private readonly pauseOverlay: HTMLElement;
-  private readonly finishOverlay: HTMLElement;
+  private readonly modalManager: ModalManager;
   private readonly countdownOverlay: HTMLElement;
   private readonly countdownText: HTMLElement;
   private readonly checkpointBanner: HTMLElement;
@@ -160,9 +159,21 @@ export class HUD {
 
   constructor(callbacks: HUDCallbacks) {
     this.hudEl = document.getElementById('hud')!;
-    this.menuOverlay = document.getElementById('menu-overlay')!;
-    this.pauseOverlay = document.getElementById('pause-overlay')!;
-    this.finishOverlay = document.getElementById('finish-overlay')!;
+    const menuOverlay = document.getElementById('menu-overlay') as HTMLDialogElement;
+    const pauseOverlay = document.getElementById('pause-overlay') as HTMLDialogElement;
+    const finishOverlay = document.getElementById('finish-overlay') as HTMLDialogElement;
+    const startBtn = document.getElementById('btn-start')!;
+    const resumeBtn = document.getElementById('btn-resume')!;
+    const playAgainBtn = document.getElementById('btn-play-again')!;
+    this.modalManager = new ModalManager({
+      menuDialog: menuOverlay,
+      menuInitialFocus: startBtn,
+      pauseDialog: pauseOverlay,
+      pauseInitialFocus: resumeBtn,
+      finishDialog: finishOverlay,
+      finishInitialFocus: playAgainBtn,
+      onPauseCancel: callbacks.onTogglePause,
+    });
     this.countdownOverlay = document.getElementById('countdown-overlay')!;
     this.countdownText = document.getElementById('countdown-text')!;
     this.checkpointBanner = document.getElementById('checkpoint-banner')!;
@@ -233,9 +244,9 @@ export class HUD {
     this.minimapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Wire interactive controls
-    document.getElementById('btn-start')!.addEventListener('click', callbacks.onStart);
-    document.getElementById('btn-play-again')!.addEventListener('click', callbacks.onRestart);
-    document.getElementById('btn-resume')!.addEventListener('click', callbacks.onTogglePause);
+    startBtn.addEventListener('click', callbacks.onStart);
+    playAgainBtn.addEventListener('click', callbacks.onRestart);
+    resumeBtn.addEventListener('click', callbacks.onTogglePause);
     document.getElementById('btn-pause-restart')!.addEventListener('click', callbacks.onRestart);
     this.restartBtn.addEventListener('click', callbacks.onRestart);
     this.mobileRestartBtn.addEventListener('click', callbacks.onRestart);
@@ -264,6 +275,7 @@ export class HUD {
     this.diffHardBtn.addEventListener('click', () => selectDifficulty('hard'));
 
     this.initTouchControls();
+    this.modalManager.syncPhase('menu');
   }
 
   private initTouchControls(): void {
@@ -432,11 +444,8 @@ export class HUD {
     const isPaused = race.phase === 'paused';
     const isFinished = race.phase === 'finished';
 
-    // Overlay visibility
-    this.menuOverlay.classList.toggle('hidden', !isMenu);
+    // Overlay & HUD visibility
     this.hudEl.classList.toggle('hidden', isMenu);
-    this.pauseOverlay.classList.toggle('hidden', !isPaused);
-    this.finishOverlay.classList.toggle('hidden', !isFinished);
     this.boundaryWarning.classList.toggle('hidden', isMenu || !race.showBoundaryWarning);
 
     // Pause/Play icon toggle
@@ -461,7 +470,10 @@ export class HUD {
       this.lastCountdownShown = '';
     }
 
-    if (isMenu) return;
+    if (isMenu) {
+      this.modalManager.syncPhase(race.phase);
+      return;
+    }
 
     // Top-left Telemetry Card + Mobile Top Bar sync
     const posText = ordinalLower(race.positionRank);
@@ -551,6 +563,8 @@ export class HUD {
         race.bestLapTime !== null ? formatTime(race.bestLapTime) : formatTime(race.raceTime);
       this.finishTopSpeedEl.textContent = `${Math.round(race.topSpeedKnots)} KTS`;
     }
+
+    this.modalManager.syncPhase(race.phase);
 
     this.drawMinimap(
       courseOutline,

@@ -420,10 +420,10 @@
       </div>
 
       <!-- Pause Overlay -->
-      <div id="pause-overlay" class="overlay hidden">
+      <dialog id="pause-overlay" class="overlay" aria-labelledby="pause-heading">
         <div class="modal-card pause-card">
           <div class="badge mono">RACE PAUSED</div>
-          <h2 class="modal-heading">PAUSED</h2>
+          <h2 class="modal-heading" id="pause-heading">PAUSED</h2>
           <div class="pause-meta mono">
             <span>LAP <strong id="pause-lap">1 / 3</strong></span>
             <span class="meta-sep" aria-hidden="true">•</span>
@@ -444,13 +444,13 @@
             <button id="btn-pause-restart" class="ghost-btn" type="button">RESTART RACE</button>
           </div>
         </div>
-      </div>
+      </dialog>
 
       <!-- Start Menu Overlay -->
-      <div id="menu-overlay" class="overlay">
+      <dialog id="menu-overlay" class="overlay" aria-labelledby="menu-heading">
         <div class="modal-card menu-card">
           <div class="badge mono">APEX WAKE // OFFSHORE GP</div>
-          <h2 class="game-title">HYDRO<span>VELOCE</span></h2>
+          <h2 class="game-title" id="menu-heading">HYDRO<span>VELOCE</span></h2>
           <p class="game-subtitle">
             High-speed 3D offshore speedboat racing with dynamic ocean waves, 4-point buoyancy physics, and nitro boost.
           </p>
@@ -508,10 +508,10 @@
 
           <button id="btn-start" class="primary-btn" type="button">START RACE</button>
         </div>
-      </div>
+      </dialog>
 
       <!-- Finish Overlay -->
-      <div id="finish-overlay" class="overlay hidden">
+      <dialog id="finish-overlay" class="overlay" aria-labelledby="finish-position">
         <div class="modal-card finish-card">
           <div class="badge mono" id="finish-badge">RACE COMPLETE</div>
           <h2 class="finish-title" id="finish-position">1st Place</h2>
@@ -531,7 +531,7 @@
           </div>
           <button id="btn-play-again" class="primary-btn" type="button">RACE AGAIN</button>
         </div>
-      </div>
+      </dialog>
 
       <!-- Persistent Screen Reader Live Regions -->
       <div
