@@ -44,7 +44,7 @@ export class Announcer {
   private createLiveRegion(
     id: string,
     politeness: 'polite' | 'assertive',
-    role?: string
+    role?: string,
   ): HTMLElement {
     const el = document.createElement('div');
     el.id = id;
@@ -62,7 +62,10 @@ export class Announcer {
   private writeMessage(el: HTMLElement, text: string): void {
     if (el.textContent === text) {
       el.textContent = '';
-      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.requestAnimationFrame === 'function'
+      ) {
         window.requestAnimationFrame(() => {
           el.textContent = text;
         });
@@ -72,7 +75,10 @@ export class Announcer {
     el.textContent = text;
   }
 
-  public announceStatus(message: string, options: AnnounceOptions = {}): boolean {
+  public announceStatus(
+    message: string,
+    options: AnnounceOptions = {},
+  ): boolean {
     const text = message.trim();
     if (!text) return false;
 

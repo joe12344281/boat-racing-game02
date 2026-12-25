@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
 
 export const ARENA_BOUNDARY_RADIUS = 450;
 export const BOUNDARY_WARNING_ENTER_RADIUS = 390;

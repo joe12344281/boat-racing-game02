@@ -1,6 +1,11 @@
 import * as THREE from 'three';
-import { ARENA_BOUNDARY_RADIUS, BoatInput, BoatTelemetry, IslandCollider } from './types';
-import { OceanWater } from './Water';
+import {
+  ARENA_BOUNDARY_RADIUS,
+  type BoatInput,
+  type BoatTelemetry,
+  type IslandCollider,
+} from './types';
+import type { OceanWater } from './Water';
 
 export interface SpeedboatVisuals {
   root: THREE.Group;
@@ -11,7 +16,10 @@ export interface SpeedboatVisuals {
 /**
  * Builds a sleek, detailed procedural offshore racing speedboat pointing along -Z.
  */
-export function createSpeedboatMesh(primaryHex: number, accentHex: number): SpeedboatVisuals {
+export function createSpeedboatMesh(
+  primaryHex: number,
+  accentHex: number,
+): SpeedboatVisuals {
   const root = new THREE.Group();
   root.rotation.order = 'YXZ';
 
@@ -97,28 +105,43 @@ export function createSpeedboatMesh(primaryHex: number, accentHex: number): Spee
 
   // Side livery panels
   for (const side of [-1, 1]) {
-    const sideStripe = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 4.2), primaryMat);
+    const sideStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.24, 4.2),
+      primaryMat,
+    );
     sideStripe.position.set(side * 1.31, 0.2, 0.5);
     root.add(sideStripe);
 
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 3.6), accentMat);
+    const trim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09, 0.09, 3.6),
+      accentMat,
+    );
     trim.position.set(side * 1.32, 0.36, 0.35);
     root.add(trim);
   }
 
   // Cockpit recess
-  const cockpitFloor = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.16, 2.15), darkMat);
+  const cockpitFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(1.78, 0.16, 2.15),
+    darkMat,
+  );
   cockpitFloor.position.set(0, 0.32, 0.85);
   root.add(cockpitFloor);
 
   // Twin racing bucket seats
   for (const sx of [-0.46, 0.46]) {
-    const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.62, 0.16), primaryMat);
+    const seatBack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.62, 0.16),
+      primaryMat,
+    );
     seatBack.position.set(sx, 0.68, 1.48);
     seatBack.rotation.x = -0.18;
     root.add(seatBack);
 
-    const seatBase = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.5), darkMat);
+    const seatBase = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.14, 0.5),
+      darkMat,
+    );
     seatBase.position.set(sx, 0.42, 1.24);
     root.add(seatBase);
   }
@@ -128,31 +151,52 @@ export function createSpeedboatMesh(primaryHex: number, accentHex: number): Spee
   dash.position.set(0, 0.64, -0.05);
   root.add(dash);
 
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.035, 8, 16), chromeMat);
+  const wheel = new THREE.Mesh(
+    new THREE.TorusGeometry(0.18, 0.035, 8, 16),
+    chromeMat,
+  );
   wheel.position.set(0.42, 0.78, 0.18);
   wheel.rotation.x = -0.45;
   root.add(wheel);
 
   // Wraparound aerodynamic tinted windshield
-  const windshieldGeo = new THREE.CylinderGeometry(0.95, 1.18, 0.56, 12, 1, true, Math.PI * 0.62, Math.PI * 0.76);
+  const windshieldGeo = new THREE.CylinderGeometry(
+    0.95,
+    1.18,
+    0.56,
+    12,
+    1,
+    true,
+    Math.PI * 0.62,
+    Math.PI * 0.76,
+  );
   const windshield = new THREE.Mesh(windshieldGeo, glassMat);
   windshield.position.set(0, 0.86, 0.4);
   windshield.scale.set(1.05, 1.0, 1.35);
   root.add(windshield);
 
   // Rear engine deck & aerodynamic spoiler arch
-  const rearDeck = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.24, 1.05), primaryMat);
+  const rearDeck = new THREE.Mesh(
+    new THREE.BoxGeometry(2.15, 0.24, 1.05),
+    primaryMat,
+  );
   rearDeck.position.set(0, 0.54, 2.38);
   root.add(rearDeck);
 
   for (const side of [-1, 1]) {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.65, 0.26), darkMat);
+    const pillar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.65, 0.26),
+      darkMat,
+    );
     pillar.position.set(side * 0.98, 0.86, 2.15);
     pillar.rotation.z = side * 0.15;
     pillar.rotation.x = -0.25;
     root.add(pillar);
   }
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.09, 0.36), accentMat);
+  const wing = new THREE.Mesh(
+    new THREE.BoxGeometry(2.18, 0.09, 0.36),
+    accentMat,
+  );
   wing.position.set(0, 1.18, 2.28);
   wing.rotation.x = 0.08;
   root.add(wing);
@@ -163,23 +207,35 @@ export function createSpeedboatMesh(primaryHex: number, accentHex: number): Spee
     const engineGroup = new THREE.Group();
     engineGroup.position.set(ex, 0.35, 3.05);
 
-    const cowling = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.72, 0.68), darkMat);
+    const cowling = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.72, 0.68),
+      darkMat,
+    );
     cowling.position.y = 0.22;
     cowling.castShadow = true;
     engineGroup.add(cowling);
 
-    const cowlingCap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.64), primaryMat);
+    const cowlingCap = new THREE.Mesh(
+      new THREE.BoxGeometry(0.48, 0.14, 0.64),
+      primaryMat,
+    );
     cowlingCap.position.y = 0.58;
     engineGroup.add(cowlingCap);
 
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.85, 0.34), darkMat);
+    const shaft = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.85, 0.34),
+      darkMat,
+    );
     shaft.position.y = -0.45;
     engineGroup.add(shaft);
 
     const propHub = new THREE.Group();
     propHub.position.set(0, -0.78, 0.24);
     for (let b = 0; b < 3; b++) {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.26, 0.03), chromeMat);
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.26, 0.03),
+        chromeMat,
+      );
       const pivot = new THREE.Group();
       pivot.rotation.z = (b / 3) * Math.PI * 2;
       blade.position.set(0, 0.13, 0);
@@ -196,14 +252,14 @@ export function createSpeedboatMesh(primaryHex: number, accentHex: number): Spee
   // Port (red) and Starboard (green) navigation lights
   const portLight = new THREE.Mesh(
     new THREE.SphereGeometry(0.08, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0xff3b30 })
+    new THREE.MeshBasicMaterial({ color: 0xff3b30 }),
   );
   portLight.position.set(-1.12, 0.54, -1.85);
   root.add(portLight);
 
   const starboardLight = new THREE.Mesh(
     new THREE.SphereGeometry(0.08, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0x34d399 })
+    new THREE.MeshBasicMaterial({ color: 0x34d399 }),
   );
   starboardLight.position.set(1.12, 0.54, -1.85);
   root.add(starboardLight);
@@ -216,7 +272,10 @@ export function createSpeedboatMesh(primaryHex: number, accentHex: number): Spee
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  const boostGlow = new THREE.Mesh(new THREE.ConeGeometry(0.65, 2.6, 12), boostGlowMat);
+  const boostGlow = new THREE.Mesh(
+    new THREE.ConeGeometry(0.65, 2.6, 12),
+    boostGlowMat,
+  );
   boostGlow.rotation.x = Math.PI / 2;
   boostGlow.position.set(0, 0.12, 4.35);
   root.add(boostGlow);
@@ -285,7 +344,7 @@ export class Speedboat {
     input: BoatInput,
     water: OceanWater,
     colliders: IslandCollider[],
-    controlsEnabled: boolean
+    controlsEnabled: boolean,
   ): BoatTelemetry {
     const activeThrottle = controlsEnabled ? input.throttle : 0;
     const activeSteer = controlsEnabled ? input.steer : 0;
@@ -311,10 +370,16 @@ export class Speedboat {
     const lateralSpeed = this.velocity.dot(this.rightVec);
 
     // Steering responsiveness scales smoothly with speed (still allows low-speed maneuvering)
-    const speedFactor = THREE.MathUtils.clamp(Math.abs(forwardSpeed) / 14 + 0.32, 0.32, 1.12);
+    const speedFactor = THREE.MathUtils.clamp(
+      Math.abs(forwardSpeed) / 14 + 0.32,
+      0.32,
+      1.12,
+    );
     const reverseFlip = forwardSpeed < -1.2 ? -1 : 1;
-    const targetAngVel = -activeSteer * this.turnStrength * speedFactor * reverseFlip;
-    this.angularVelocity += (targetAngVel - this.angularVelocity) * Math.min(1, dt * 7.5);
+    const targetAngVel =
+      -activeSteer * this.turnStrength * speedFactor * reverseFlip;
+    this.angularVelocity +=
+      (targetAngVel - this.angularVelocity) * Math.min(1, dt * 7.5);
     this.heading += this.angularVelocity * dt;
 
     // Recompute basis after heading step
@@ -336,7 +401,11 @@ export class Speedboat {
     // Turning creates subtle water carving drag
     const turnDrag = Math.abs(activeSteer) * Math.abs(forwardSpeed) * 0.16;
     const newForwardSpeed =
-      forwardSpeed + (thrust - forwardSpeed * this.linearDrag - Math.sign(forwardSpeed) * turnDrag) * dt;
+      forwardSpeed +
+      (thrust -
+        forwardSpeed * this.linearDrag -
+        Math.sign(forwardSpeed) * turnDrag) *
+        dt;
 
     // Lateral keel resistance (gives satisfying speedboat drift/carve feel)
     const grip = this.isAirborne ? 0.8 : this.lateralGrip;
@@ -408,7 +477,8 @@ export class Speedboat {
       const verticalDamp = -this.verticalVelocity * 6.8;
       // Planing lift raises hull slightly out of the water at speed
       const planingLift = Math.min(Math.abs(newForwardSpeed) * 0.08, 2.8);
-      this.verticalVelocity += (buoyancyForce + verticalDamp + planingLift - 9.81 * 0.25) * dt;
+      this.verticalVelocity +=
+        (buoyancyForce + verticalDamp + planingLift - 9.81 * 0.25) * dt;
     } else {
       this.isAirborne = true;
       this.verticalVelocity -= 18.5 * dt;
@@ -431,23 +501,33 @@ export class Speedboat {
 
     // Roll: wave tilt + dynamic banking into turns
     const waveRoll = Math.atan2(hStbd - hPort, 2.6);
-    const turnBank = -activeSteer * THREE.MathUtils.clamp(Math.abs(newForwardSpeed) / 34, 0, 1) * 0.38;
+    const turnBank =
+      -activeSteer *
+      THREE.MathUtils.clamp(Math.abs(newForwardSpeed) / 34, 0, 1) *
+      0.38;
     const targetRoll = waveRoll * 0.65 + turnBank;
     this.roll += (targetRoll - this.roll) * Math.min(1, dt * 7.5);
 
     this.syncTransform();
 
     // Spin propellers proportional to throttle & speed
-    const propSpin = (6 + Math.abs(newForwardSpeed) * 1.4 + (this.isBoosting ? 18 : 0)) * dt;
+    const propSpin =
+      (6 + Math.abs(newForwardSpeed) * 1.4 + (this.isBoosting ? 18 : 0)) * dt;
     for (let i = 0; i < this.propellers.length; i++) {
       this.propellers[i].rotation.z += propSpin * (i === 0 ? 1 : -1);
     }
 
     // Boost glow animation
     const glowMat = this.boostGlow.material as THREE.MeshBasicMaterial;
-    const targetOpacity = this.isBoosting ? 0.72 + Math.sin(time * 38) * 0.14 : 0;
+    const targetOpacity = this.isBoosting
+      ? 0.72 + Math.sin(time * 38) * 0.14
+      : 0;
     glowMat.opacity += (targetOpacity - glowMat.opacity) * Math.min(1, dt * 14);
-    this.boostGlow.scale.set(1, 1, this.isBoosting ? 1.0 + Math.sin(time * 42) * 0.18 : 0.4);
+    this.boostGlow.scale.set(
+      1,
+      1,
+      this.isBoosting ? 1.0 + Math.sin(time * 42) * 0.18 : 0.4,
+    );
 
     const speedMs = Math.hypot(this.velocity.x, this.velocity.z);
     const speedKnots = speedMs * 1.94384;

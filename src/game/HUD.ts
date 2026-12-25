@@ -1,12 +1,12 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import {
   ARENA_BOUNDARY_RADIUS,
-  BoatInput,
-  BoatTelemetry,
-  CheckpointGate,
-  Difficulty,
-  MinimapRacer,
-  RaceSnapshot,
+  type BoatInput,
+  type BoatTelemetry,
+  type CheckpointGate,
+  type Difficulty,
+  type MinimapRacer,
+  type RaceSnapshot,
 } from './types';
 
 type TouchControlAction = 'left' | 'right' | 'throttle' | 'brake' | 'boost';
@@ -49,7 +49,7 @@ export type CoarseBearing = (typeof COARSE_BEARINGS)[number];
 export function relativeBearingLabel(
   boatPos: { x: number; z: number },
   boatHeading: number,
-  targetPos: { x: number; z: number }
+  targetPos: { x: number; z: number },
 ): CoarseBearing {
   const dx = targetPos.x - boatPos.x;
   const dz = targetPos.z - boatPos.z;
@@ -82,6 +82,14 @@ interface MinimapBounds {
   cx: number;
   cz: number;
   scale: number;
+}
+
+function requireElement<T extends HTMLElement = HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) {
+    throw new Error(`Missing required HUD element: #${id}`);
+  }
+  return el as T;
 }
 
 export class HUD {
@@ -135,9 +143,16 @@ export class HUD {
   private readonly pauseCameraBtn: HTMLButtonElement;
   private readonly pauseMuteBtn: HTMLButtonElement;
 
-  private readonly touchControlButtons = new Map<TouchControlAction, HTMLButtonElement>();
+  private readonly touchControlButtons = new Map<
+    TouchControlAction,
+    HTMLButtonElement
+  >();
   private readonly activeTouchPointers = new Map<number, TouchControlAction>();
-  private readonly touchInput: BoatInput = { throttle: 0, steer: 0, boost: false };
+  private readonly touchInput: BoatInput = {
+    throttle: 0,
+    steer: 0,
+    boost: false,
+  };
 
   private readonly finishPositionEl: HTMLElement;
   private readonly finishTimeEl: HTMLElement;
@@ -159,90 +174,109 @@ export class HUD {
   private displayedArcRatio = 0;
 
   constructor(callbacks: HUDCallbacks) {
-    this.hudEl = document.getElementById('hud')!;
-    this.menuOverlay = document.getElementById('menu-overlay')!;
-    this.pauseOverlay = document.getElementById('pause-overlay')!;
-    this.finishOverlay = document.getElementById('finish-overlay')!;
-    this.countdownOverlay = document.getElementById('countdown-overlay')!;
-    this.countdownText = document.getElementById('countdown-text')!;
-    this.checkpointBanner = document.getElementById('checkpoint-banner')!;
-    this.nitroToast = document.getElementById('nitro-toast')!;
-    this.contextLostBanner = document.getElementById('context-lost-banner')!;
-    this.boundaryWarning = document.getElementById('boundary-warning')!;
+    this.hudEl = requireElement('hud');
+    this.menuOverlay = requireElement('menu-overlay');
+    this.pauseOverlay = requireElement('pause-overlay');
+    this.finishOverlay = requireElement('finish-overlay');
+    this.countdownOverlay = requireElement('countdown-overlay');
+    this.countdownText = requireElement('countdown-text');
+    this.checkpointBanner = requireElement('checkpoint-banner');
+    this.nitroToast = requireElement('nitro-toast');
+    this.contextLostBanner = requireElement('context-lost-banner');
+    this.boundaryWarning = requireElement('boundary-warning');
 
-    this.posEl = document.getElementById('hud-position')!;
-    this.totalRacersEl = document.getElementById('hud-total-racers')!;
-    this.lapEl = document.getElementById('hud-lap')!;
-    this.gatesEl = document.getElementById('hud-gates')!;
-    this.nextGateDistEl = document.getElementById('hud-next-gate-dist')!;
+    this.posEl = requireElement('hud-position');
+    this.totalRacersEl = requireElement('hud-total-racers');
+    this.lapEl = requireElement('hud-lap');
+    this.gatesEl = requireElement('hud-gates');
+    this.nextGateDistEl = requireElement('hud-next-gate-dist');
     this.nextGateBearingEl = document.getElementById('hud-next-gate-bearing');
-    this.timeEl = document.getElementById('hud-time')!;
-    this.splitDeltaEl = document.getElementById('hud-split-delta')!;
-    this.bestLapEl = document.getElementById('hud-best-lap')!;
+    this.timeEl = requireElement('hud-time');
+    this.splitDeltaEl = requireElement('hud-split-delta');
+    this.bestLapEl = requireElement('hud-best-lap');
 
-    this.diffNormalBtn = document.getElementById('btn-diff-normal') as HTMLButtonElement;
-    this.diffHardBtn = document.getElementById('btn-diff-hard') as HTMLButtonElement;
+    this.diffNormalBtn = requireElement<HTMLButtonElement>('btn-diff-normal');
+    this.diffHardBtn = requireElement<HTMLButtonElement>('btn-diff-hard');
 
-    this.speedEl = document.getElementById('hud-speed')!;
-    this.speedArcEl = document.getElementById('hud-speed-arc') as unknown as SVGPathElement;
+    this.speedEl = requireElement('hud-speed');
+    this.speedArcEl = requireElement(
+      'hud-speed-arc',
+    ) as unknown as SVGPathElement;
     this.speedArcEl.style.strokeDasharray = `${SPEED_ARC_LENGTH.toFixed(2)} ${SPEED_ARC_LENGTH.toFixed(2)}`;
     this.speedArcEl.style.strokeDashoffset = SPEED_ARC_LENGTH.toFixed(2);
     this.speedArcEl.style.strokeOpacity = '0';
 
-    this.boostPctEl = document.getElementById('hud-boost-pct')!;
+    this.boostPctEl = requireElement('hud-boost-pct');
     this.boostSegments = Array.from(
-      document.querySelectorAll<HTMLElement>('#hud-boost-segments .boost-seg')
+      document.querySelectorAll<HTMLElement>('#hud-boost-segments .boost-seg'),
     );
 
-    this.pauseBtn = document.getElementById('btn-pause') as HTMLButtonElement;
-    this.restartBtn = document.getElementById('btn-restart') as HTMLButtonElement;
-    this.pauseIconEl = document.getElementById('icon-pause')!;
-    this.playIconEl = document.getElementById('icon-play')!;
-    this.mobileRestartBtn = document.getElementById('btn-mobile-restart') as HTMLButtonElement;
-    this.mobilePauseBtn = document.getElementById('btn-mobile-pause') as HTMLButtonElement;
-    this.mobilePauseIconEl = document.getElementById('icon-mobile-pause')!;
-    this.mobilePlayIconEl = document.getElementById('icon-mobile-play')!;
-    this.mobileSpeedEl = document.getElementById('hud-mobile-speed')!;
-    this.mobilePosEl = document.getElementById('hud-mobile-pos')!;
-    this.mobileLapEl = document.getElementById('hud-mobile-lap')!;
-    this.mobileTimeEl = document.getElementById('hud-mobile-time')!;
-    this.mobileGatesEl = document.getElementById('hud-mobile-gates')!;
-    this.mobileNextGateEl = document.getElementById('hud-mobile-next-gate')!;
-    this.mobileBoostFillEl = document.getElementById('hud-mobile-boost-fill')!;
-    this.mobileBoostPctEl = document.getElementById('hud-mobile-boost-pct')!;
-    this.pauseLapEl = document.getElementById('pause-lap')!;
-    this.pauseTimeEl = document.getElementById('pause-time')!;
-    this.pauseCameraBtn = document.getElementById('btn-pause-camera') as HTMLButtonElement;
-    this.pauseMuteBtn = document.getElementById('btn-pause-mute') as HTMLButtonElement;
+    this.pauseBtn = requireElement<HTMLButtonElement>('btn-pause');
+    this.restartBtn = requireElement<HTMLButtonElement>('btn-restart');
+    this.pauseIconEl = requireElement('icon-pause');
+    this.playIconEl = requireElement('icon-play');
+    this.mobileRestartBtn =
+      requireElement<HTMLButtonElement>('btn-mobile-restart');
+    this.mobilePauseBtn = requireElement<HTMLButtonElement>('btn-mobile-pause');
+    this.mobilePauseIconEl = requireElement('icon-mobile-pause');
+    this.mobilePlayIconEl = requireElement('icon-mobile-play');
+    this.mobileSpeedEl = requireElement('hud-mobile-speed');
+    this.mobilePosEl = requireElement('hud-mobile-pos');
+    this.mobileLapEl = requireElement('hud-mobile-lap');
+    this.mobileTimeEl = requireElement('hud-mobile-time');
+    this.mobileGatesEl = requireElement('hud-mobile-gates');
+    this.mobileNextGateEl = requireElement('hud-mobile-next-gate');
+    this.mobileBoostFillEl = requireElement('hud-mobile-boost-fill');
+    this.mobileBoostPctEl = requireElement('hud-mobile-boost-pct');
+    this.pauseLapEl = requireElement('pause-lap');
+    this.pauseTimeEl = requireElement('pause-time');
+    this.pauseCameraBtn = requireElement<HTMLButtonElement>('btn-pause-camera');
+    this.pauseMuteBtn = requireElement<HTMLButtonElement>('btn-pause-mute');
 
-    this.finishPositionEl = document.getElementById('finish-position')!;
-    this.finishTimeEl = document.getElementById('finish-time')!;
-    this.finishBestLapEl = document.getElementById('finish-best-lap')!;
-    this.finishTopSpeedEl = document.getElementById('finish-top-speed')!;
+    this.finishPositionEl = requireElement('finish-position');
+    this.finishTimeEl = requireElement('finish-time');
+    this.finishBestLapEl = requireElement('finish-best-lap');
+    this.finishTopSpeedEl = requireElement('finish-top-speed');
 
-    this.muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
-    this.soundOnIcon = document.getElementById('icon-sound-on')!;
-    this.soundOffIcon = document.getElementById('icon-sound-off')!;
+    this.muteBtn = requireElement<HTMLButtonElement>('btn-mute');
+    this.soundOnIcon = requireElement('icon-sound-on');
+    this.soundOffIcon = requireElement('icon-sound-off');
 
     // High-DPI minimap canvas setup
-    this.minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
+    this.minimapCanvas = requireElement<HTMLCanvasElement>('minimap-canvas');
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.minimapCanvas.width = MINIMAP_LOGICAL_SIZE * dpr;
     this.minimapCanvas.height = MINIMAP_LOGICAL_SIZE * dpr;
-    this.minimapCtx = this.minimapCanvas.getContext('2d')!;
+    const minimapCtx = this.minimapCanvas.getContext('2d');
+    if (!minimapCtx) {
+      throw new Error('Failed to initialize 2D context for #minimap-canvas');
+    }
+    this.minimapCtx = minimapCtx;
     this.minimapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Wire interactive controls
-    document.getElementById('btn-start')!.addEventListener('click', callbacks.onStart);
-    document.getElementById('btn-play-again')!.addEventListener('click', callbacks.onRestart);
-    document.getElementById('btn-resume')!.addEventListener('click', callbacks.onTogglePause);
-    document.getElementById('btn-pause-restart')!.addEventListener('click', callbacks.onRestart);
+    requireElement('btn-start').addEventListener('click', callbacks.onStart);
+    requireElement('btn-play-again').addEventListener(
+      'click',
+      callbacks.onRestart,
+    );
+    requireElement('btn-resume').addEventListener(
+      'click',
+      callbacks.onTogglePause,
+    );
+    requireElement('btn-pause-restart').addEventListener(
+      'click',
+      callbacks.onRestart,
+    );
     this.restartBtn.addEventListener('click', callbacks.onRestart);
     this.mobileRestartBtn.addEventListener('click', callbacks.onRestart);
     this.pauseBtn.addEventListener('click', callbacks.onTogglePause);
     this.mobilePauseBtn.addEventListener('click', callbacks.onTogglePause);
 
-    document.getElementById('btn-camera')!.addEventListener('click', callbacks.onToggleCamera);
+    requireElement('btn-camera').addEventListener(
+      'click',
+      callbacks.onToggleCamera,
+    );
     this.pauseCameraBtn.addEventListener('click', callbacks.onToggleCamera);
 
     const handleMuteToggle = () => {
@@ -260,7 +294,9 @@ export class HUD {
       this.diffHardBtn.setAttribute('aria-pressed', String(isHard));
       callbacks.onSelectDifficulty(difficulty);
     };
-    this.diffNormalBtn.addEventListener('click', () => selectDifficulty('normal'));
+    this.diffNormalBtn.addEventListener('click', () =>
+      selectDifficulty('normal'),
+    );
     this.diffHardBtn.addEventListener('click', () => selectDifficulty('hard'));
 
     this.initTouchControls();
@@ -269,7 +305,8 @@ export class HUD {
   private initTouchControls(): void {
     const coarseMedia = window.matchMedia('(pointer: coarse)');
     const updateTouchVisibility = () => {
-      const hasTouch = coarseMedia.matches || (navigator.maxTouchPoints ?? 0) > 0;
+      const hasTouch =
+        coarseMedia.matches || (navigator.maxTouchPoints ?? 0) > 0;
       this.hudEl.classList.toggle('touch-enabled', hasTouch);
     };
     updateTouchVisibility();
@@ -283,13 +320,15 @@ export class HUD {
           this.hudEl.classList.add('touch-enabled');
         }
       },
-      { passive: true }
+      { passive: true },
     );
 
     const touchContainer = document.getElementById('touch-controls');
     touchContainer?.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    const buttons = document.querySelectorAll<HTMLButtonElement>('[data-touch-control]');
+    const buttons = document.querySelectorAll<HTMLButtonElement>(
+      '[data-touch-control]',
+    );
     buttons.forEach((btn) => {
       const action = btn.dataset.touchControl as TouchControlAction | undefined;
       if (!action) return;
@@ -363,10 +402,18 @@ export class HUD {
     this.touchInput.boost = boost;
 
     this.touchControlButtons.get('left')?.classList.toggle('is-pressed', left);
-    this.touchControlButtons.get('right')?.classList.toggle('is-pressed', right);
-    this.touchControlButtons.get('throttle')?.classList.toggle('is-pressed', throttle);
-    this.touchControlButtons.get('brake')?.classList.toggle('is-pressed', brake);
-    this.touchControlButtons.get('boost')?.classList.toggle('is-pressed', boost);
+    this.touchControlButtons
+      .get('right')
+      ?.classList.toggle('is-pressed', right);
+    this.touchControlButtons
+      .get('throttle')
+      ?.classList.toggle('is-pressed', throttle);
+    this.touchControlButtons
+      .get('brake')
+      ?.classList.toggle('is-pressed', brake);
+    this.touchControlButtons
+      .get('boost')
+      ?.classList.toggle('is-pressed', boost);
   }
 
   public getTouchInput(): Readonly<BoatInput> {
@@ -374,7 +421,12 @@ export class HUD {
   }
 
   public clearTouchInput(): void {
-    if (this.activeTouchPointers.size === 0 && this.touchInput.throttle === 0 && this.touchInput.steer === 0 && !this.touchInput.boost) {
+    if (
+      this.activeTouchPointers.size === 0 &&
+      this.touchInput.throttle === 0 &&
+      this.touchInput.steer === 0 &&
+      !this.touchInput.boost
+    ) {
       return;
     }
     this.activeTouchPointers.clear();
@@ -426,7 +478,7 @@ export class HUD {
     courseOutline: THREE.Vector3[],
     checkpoints: CheckpointGate[],
     nextCheckpointIndex: number,
-    racers: MinimapRacer[]
+    racers: MinimapRacer[],
   ): void {
     const isMenu = race.phase === 'menu';
     const isPaused = race.phase === 'paused';
@@ -437,23 +489,36 @@ export class HUD {
     this.hudEl.classList.toggle('hidden', isMenu);
     this.pauseOverlay.classList.toggle('hidden', !isPaused);
     this.finishOverlay.classList.toggle('hidden', !isFinished);
-    this.boundaryWarning.classList.toggle('hidden', isMenu || !race.showBoundaryWarning);
+    this.boundaryWarning.classList.toggle(
+      'hidden',
+      isMenu || !race.showBoundaryWarning,
+    );
 
     // Pause/Play icon toggle
     this.pauseIconEl.classList.toggle('hidden', isPaused);
     this.playIconEl.classList.toggle('hidden', !isPaused);
-    this.pauseBtn.setAttribute('aria-label', isPaused ? 'Resume Race' : 'Pause Race');
+    this.pauseBtn.setAttribute(
+      'aria-label',
+      isPaused ? 'Resume Race' : 'Pause Race',
+    );
     this.mobilePauseIconEl.classList.toggle('hidden', isPaused);
     this.mobilePlayIconEl.classList.toggle('hidden', !isPaused);
-    this.mobilePauseBtn.setAttribute('aria-label', isPaused ? 'Resume Race' : 'Pause Race');
+    this.mobilePauseBtn.setAttribute(
+      'aria-label',
+      isPaused ? 'Resume Race' : 'Pause Race',
+    );
 
     // Countdown banner
-    const showCountdown = race.phase === 'countdown' && race.countdownValue !== '';
+    const showCountdown =
+      race.phase === 'countdown' && race.countdownValue !== '';
     this.countdownOverlay.classList.toggle('hidden', !showCountdown);
     if (showCountdown && race.countdownValue !== this.lastCountdownShown) {
       this.lastCountdownShown = race.countdownValue;
       this.countdownText.textContent = race.countdownValue;
-      this.countdownText.classList.toggle('is-go', race.countdownValue === 'GO!');
+      this.countdownText.classList.toggle(
+        'is-go',
+        race.countdownValue === 'GO!',
+      );
       this.countdownText.style.animation = 'none';
       void this.countdownText.offsetWidth;
       this.countdownText.style.animation = '';
@@ -474,14 +539,19 @@ export class HUD {
     this.nextGateDistEl.textContent = roundedDist;
     const nextGate = checkpoints[nextCheckpointIndex];
     if (this.nextGateBearingEl && nextGate) {
-      const bearing = relativeBearingLabel(telemetry.position, telemetry.heading, nextGate.center);
+      const bearing = relativeBearingLabel(
+        telemetry.position,
+        telemetry.heading,
+        nextGate.center,
+      );
       if (bearing !== this.lastBearing) {
         this.lastBearing = bearing;
         this.nextGateBearingEl.textContent = bearing;
       }
     }
     this.timeEl.textContent = formattedTime;
-    this.bestLapEl.textContent = race.bestLapTime !== null ? formatTime(race.bestLapTime) : '--:--.--';
+    this.bestLapEl.textContent =
+      race.bestLapTime !== null ? formatTime(race.bestLapTime) : '--:--.--';
 
     this.mobilePosEl.textContent = posText;
     this.mobileLapEl.textContent = `L${race.lap}/${race.totalLaps}`;
@@ -493,7 +563,10 @@ export class HUD {
     this.splitDeltaEl.textContent = formatSplitDelta(race.splitDelta);
     const deltaVal = race.splitDelta ?? 0;
     this.splitDeltaEl.classList.toggle('split-ahead', deltaVal <= 0.005);
-    this.splitDeltaEl.classList.toggle('split-behind', deltaVal > 0.005 && deltaVal < 2.0);
+    this.splitDeltaEl.classList.toggle(
+      'split-behind',
+      deltaVal > 0.005 && deltaVal < 2.0,
+    );
     this.splitDeltaEl.classList.toggle('split-behind-heavy', deltaVal >= 2.0);
 
     // Bottom-right Speedometer Cluster + Mobile Top Bar speed/boost sync
@@ -508,7 +581,8 @@ export class HUD {
 
     const dashOffset = SPEED_ARC_LENGTH * (1 - this.displayedArcRatio);
     this.speedArcEl.style.strokeDashoffset = dashOffset.toFixed(2);
-    this.speedArcEl.style.strokeOpacity = this.displayedArcRatio < 0.006 ? '0' : '1';
+    this.speedArcEl.style.strokeOpacity =
+      this.displayedArcRatio < 0.006 ? '0' : '1';
 
     // 10-segment Boost Bar (segments 1-7 electric cyan, segments 8-10 warm amber)
     const boostPct = Math.round(telemetry.boostEnergy * 100);
@@ -517,7 +591,10 @@ export class HUD {
     this.mobileBoostFillEl.style.width = `${boostPct}%`;
     for (let i = 0; i < this.boostSegments.length; i++) {
       const seg = this.boostSegments[i];
-      const segFill = Math.max(0, Math.min(1, (telemetry.boostEnergy - i * 0.1) / 0.1));
+      const segFill = Math.max(
+        0,
+        Math.min(1, (telemetry.boostEnergy - i * 0.1) / 0.1),
+      );
       const isAmberZone = i >= 7;
 
       if (segFill <= 0.05) {
@@ -548,7 +625,9 @@ export class HUD {
       this.finishPositionEl.textContent = `${ordinalLower(race.positionRank)} Place`;
       this.finishTimeEl.textContent = formatTime(race.raceTime);
       this.finishBestLapEl.textContent =
-        race.bestLapTime !== null ? formatTime(race.bestLapTime) : formatTime(race.raceTime);
+        race.bestLapTime !== null
+          ? formatTime(race.bestLapTime)
+          : formatTime(race.raceTime);
       this.finishTopSpeedEl.textContent = `${Math.round(race.topSpeedKnots)} KTS`;
     }
 
@@ -558,7 +637,7 @@ export class HUD {
       nextCheckpointIndex,
       racers,
       race.elapsedTime,
-      race.showBoundaryWarning
+      race.showBoundaryWarning,
     );
   }
 
@@ -582,7 +661,7 @@ export class HUD {
     nextCheckpointIndex: number,
     racers: MinimapRacer[],
     elapsedTime: number,
-    showBoundaryWarning: boolean
+    showBoundaryWarning: boolean,
   ): void {
     const ctx = this.minimapCtx;
     const size = MINIMAP_LOGICAL_SIZE;
@@ -597,7 +676,13 @@ export class HUD {
     // 0. Faint dashed 450 m outer arena boundary ring
     ctx.save();
     ctx.beginPath();
-    ctx.arc(mapX(0), mapY(0), ARENA_BOUNDARY_RADIUS * bounds.scale, 0, Math.PI * 2);
+    ctx.arc(
+      mapX(0),
+      mapY(0),
+      ARENA_BOUNDARY_RADIUS * bounds.scale,
+      0,
+      Math.PI * 2,
+    );
     ctx.strokeStyle = showBoundaryWarning
       ? 'rgba(255, 184, 0, 0.52)'
       : 'rgba(255, 255, 255, 0.22)';

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { IslandCollider } from './types';
+import type { IslandCollider } from './types';
 
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldDir;
@@ -38,7 +38,11 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
 `;
 
 export class Environment {
-  public readonly sunDirection = new THREE.Vector3(0.55, 0.42, -0.72).normalize();
+  public readonly sunDirection = new THREE.Vector3(
+    0.55,
+    0.42,
+    -0.72,
+  ).normalize();
   public readonly fogColor = new THREE.Color(0x9fd6f4);
   public readonly fogDensity = 0.00145;
   public readonly colliders: IslandCollider[] = [];
@@ -127,23 +131,40 @@ export class Environment {
       group.position.set(spec.x, -1.2, spec.z);
 
       // Sandy beach base
-      const beachGeo = new THREE.CylinderGeometry(spec.radius * 0.72, spec.radius, 4.5, 18);
+      const beachGeo = new THREE.CylinderGeometry(
+        spec.radius * 0.72,
+        spec.radius,
+        4.5,
+        18,
+      );
       const beach = new THREE.Mesh(beachGeo, sandMat);
       beach.position.y = 1.6;
       beach.receiveShadow = true;
       group.add(beach);
 
       // Rocky peak
-      const peakGeo = new THREE.ConeGeometry(spec.radius * 0.64, spec.height, 9);
+      const peakGeo = new THREE.ConeGeometry(
+        spec.radius * 0.64,
+        spec.height,
+        9,
+      );
       const peak = new THREE.Mesh(peakGeo, rockMat);
       peak.position.y = spec.height * 0.5 + 2.2;
       peak.rotation.y = spec.x * 0.03;
       group.add(peak);
 
       // Lush green cap
-      const greenGeo = new THREE.ConeGeometry(spec.radius * 0.56, spec.height * 0.78, 9);
+      const greenGeo = new THREE.ConeGeometry(
+        spec.radius * 0.56,
+        spec.height * 0.78,
+        9,
+      );
       const green = new THREE.Mesh(greenGeo, foliageMat);
-      green.position.set(spec.radius * 0.14, spec.height * 0.4 + 2.0, -spec.radius * 0.1);
+      green.position.set(
+        spec.radius * 0.14,
+        spec.height * 0.4 + 2.0,
+        -spec.radius * 0.1,
+      );
       group.add(green);
 
       // Stylized palm / coastal trees along the beach rim
@@ -154,12 +175,18 @@ export class Environment {
         const tree = new THREE.Group();
         tree.position.set(Math.cos(ang) * r, 3.4, Math.sin(ang) * r);
 
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 6.5, 6), trunkMat);
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.35, 0.55, 6.5, 6),
+          trunkMat,
+        );
         trunk.position.y = 3.2;
         trunk.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.12;
         tree.add(trunk);
 
-        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 0), foliageMat);
+        const crown = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(2.6, 0),
+          foliageMat,
+        );
         crown.position.y = 6.8;
         crown.scale.set(1.2, 0.75, 1.2);
         tree.add(crown);
@@ -180,27 +207,45 @@ export class Environment {
     const lh = new THREE.Group();
     lh.position.set(0, baseHeight * 0.72, 0);
 
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
-    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+    const whiteMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.45,
+    });
+    const redMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      roughness: 0.45,
+    });
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
       emissive: 0xfacc15,
       emissiveIntensity: 1.5,
     });
 
-    const lower = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 4.2, 10, 12), whiteMat);
+    const lower = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.1, 4.2, 10, 12),
+      whiteMat,
+    );
     lower.position.y = 5;
     lh.add(lower);
 
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 3.1, 5.5, 12), redMat);
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.7, 3.1, 5.5, 12),
+      redMat,
+    );
     band.position.y = 12.7;
     lh.add(band);
 
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.7, 5.5, 12), whiteMat);
+    const upper = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.3, 2.7, 5.5, 12),
+      whiteMat,
+    );
     upper.position.y = 18.2;
     lh.add(upper);
 
-    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 3.2, 12), glassMat);
+    const lantern = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.1, 2.1, 3.2, 12),
+      glassMat,
+    );
     lantern.position.y = 22.5;
     lh.add(lantern);
 
@@ -227,14 +272,17 @@ export class Environment {
       cloud.position.set(
         Math.cos(angle) * dist,
         95 + (i % 4) * 18,
-        Math.sin(angle) * dist
+        Math.sin(angle) * dist,
       );
 
       const puffs = 3 + (i % 3);
       for (let p = 0; p < puffs; p++) {
         const radius = 14 + ((i + p) % 4) * 5;
-        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(radius, 1), cloudMat);
-        puff.position.set((p - 1) * 14, (p % 2) * 4, (p % 3 - 1) * 7);
+        const puff = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(radius, 1),
+          cloudMat,
+        );
+        puff.position.set((p - 1) * 14, (p % 2) * 4, ((p % 3) - 1) * 7);
         puff.scale.set(1.5, 0.55, 1.0);
         cloud.add(puff);
       }
@@ -248,7 +296,9 @@ export class Environment {
     this.skyMesh.position.copy(focusPos);
 
     // Keep shadow frustum centered around the player boat
-    this.sunLight.position.copy(focusPos).addScaledVector(this.sunDirection, 160);
+    this.sunLight.position
+      .copy(focusPos)
+      .addScaledVector(this.sunDirection, 160);
     this.sunLight.target.position.copy(focusPos);
     this.sunLight.target.updateMatrixWorld();
 

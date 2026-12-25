@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { CheckpointGate, Difficulty, MinimapRacer } from './types';
 import { createSpeedboatMesh } from './Speedboat';
-import { OceanWater } from './Water';
+import type { CheckpointGate, Difficulty, MinimapRacer } from './types';
+import type { OceanWater } from './Water';
 
 const DIFFICULTY_RIVAL_SPEEDS: Record<Difficulty, [number, number]> = {
   normal: [48, 44],
@@ -74,8 +74,12 @@ export class RaceCourse {
       const tangent = this.curve.getTangentAt(t).normalize();
       const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
 
-      const leftBasePos = center.clone().addScaledVector(right, -gateWidth * 0.5);
-      const rightBasePos = center.clone().addScaledVector(right, gateWidth * 0.5);
+      const leftBasePos = center
+        .clone()
+        .addScaledVector(right, -gateWidth * 0.5);
+      const rightBasePos = center
+        .clone()
+        .addScaledVector(right, gateWidth * 0.5);
 
       const leftBuoy = this.createBuoy(0xef4444, i === 0);
       const rightBuoy = this.createBuoy(0x22c55e, i === 0);
@@ -114,7 +118,9 @@ export class RaceCourse {
 
     // Position player just behind the start line facing gate 1
     const startGate = this.checkpoints[0];
-    this.startPosition.copy(startGate.center).addScaledVector(startGate.tangent, -14);
+    this.startPosition
+      .copy(startGate.center)
+      .addScaledVector(startGate.tangent, -14);
     this.startHeading = Math.atan2(-startGate.tangent.x, -startGate.tangent.z);
 
     // 3D Floating Next-Checkpoint Chevron indicator above the boat
@@ -131,8 +137,20 @@ export class RaceCourse {
     // Spawn 2 AI rival speedboats on the starting grid
     const defaultSpeeds = DIFFICULTY_RIVAL_SPEEDS[this.difficulty];
     const rivalConfigs = [
-      { primary: 0x0ea5e9, accent: 0x38bdf8, speed: defaultSpeeds[0], laneOffset: -7.5, color: '#38bdf8' },
-      { primary: 0x10b981, accent: 0xfde047, speed: defaultSpeeds[1], laneOffset: 7.5, color: '#34d399' },
+      {
+        primary: 0x0ea5e9,
+        accent: 0x38bdf8,
+        speed: defaultSpeeds[0],
+        laneOffset: -7.5,
+        color: '#38bdf8',
+      },
+      {
+        primary: 0x10b981,
+        accent: 0xfde047,
+        speed: defaultSpeeds[1],
+        laneOffset: 7.5,
+        color: '#34d399',
+      },
     ];
 
     for (const cfg of rivalConfigs) {
@@ -167,14 +185,27 @@ export class RaceCourse {
 
   private createBuoy(colorHex: number, isStart: boolean): THREE.Group {
     const group = new THREE.Group();
-    const baseMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35, metalness: 0.1 });
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: colorHex,
+      roughness: 0.35,
+      metalness: 0.1,
+    });
+    const whiteMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.3,
+    });
 
-    const floatBody = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.45, 2.2, 12), baseMat);
+    const floatBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.15, 1.45, 2.2, 12),
+      baseMat,
+    );
     floatBody.position.y = 0.6;
     group.add(floatBody);
 
-    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.15, 0.7, 12), whiteMat);
+    const stripe = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.05, 1.15, 0.7, 12),
+      whiteMat,
+    );
     stripe.position.y = 1.95;
     group.add(stripe);
 
@@ -184,7 +215,7 @@ export class RaceCourse {
 
     const beaconTop = new THREE.Mesh(
       new THREE.SphereGeometry(0.42, 8, 8),
-      new THREE.MeshBasicMaterial({ color: isStart ? 0xfacc15 : colorHex })
+      new THREE.MeshBasicMaterial({ color: isStart ? 0xfacc15 : colorHex }),
     );
     beaconTop.position.y = 4.65;
     group.add(beaconTop);
@@ -198,7 +229,11 @@ export class RaceCourse {
     const angle = Math.atan2(-gate.tangent.x, -gate.tangent.z);
     arch.rotation.y = angle;
 
-    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.5 });
+    const pillarMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.4,
+      metalness: 0.5,
+    });
     const bannerMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
       emissive: 0xd97706,
@@ -208,16 +243,25 @@ export class RaceCourse {
 
     const halfW = gate.width * 0.5 + 2.5;
     for (const side of [-1, 1]) {
-      const pontoon = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.4, 7.0), pillarMat);
+      const pontoon = new THREE.Mesh(
+        new THREE.BoxGeometry(3.4, 1.4, 7.0),
+        pillarMat,
+      );
       pontoon.position.set(side * halfW, 0.4, 0);
       arch.add(pontoon);
 
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 14, 10), pillarMat);
+      const tower = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.65, 0.85, 14, 10),
+        pillarMat,
+      );
       tower.position.set(side * halfW, 7.4, 0);
       arch.add(tower);
     }
 
-    const crossbar = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2 + 1.4, 2.2, 1.2), bannerMat);
+    const crossbar = new THREE.Mesh(
+      new THREE.BoxGeometry(halfW * 2 + 1.4, 2.2, 1.2),
+      bannerMat,
+    );
     crossbar.position.set(0, 14.2, 0);
     arch.add(crossbar);
 
@@ -229,12 +273,12 @@ export class RaceCourse {
 
     // Flat, wide V-shaped blue chevron pointing along -Z
     const chevronShape = new THREE.Shape();
-    chevronShape.moveTo(0, 1.05);       // sharp forward tip
-    chevronShape.lineTo(1.38, -0.58);   // right outer wing
-    chevronShape.lineTo(0.95, -0.88);   // right inner notch
-    chevronShape.lineTo(0, 0.22);       // inner V apex
-    chevronShape.lineTo(-0.95, -0.88);  // left inner notch
-    chevronShape.lineTo(-1.38, -0.58);  // left outer wing
+    chevronShape.moveTo(0, 1.05); // sharp forward tip
+    chevronShape.lineTo(1.38, -0.58); // right outer wing
+    chevronShape.lineTo(0.95, -0.88); // right inner notch
+    chevronShape.lineTo(0, 0.22); // inner V apex
+    chevronShape.lineTo(-0.95, -0.88); // left inner notch
+    chevronShape.lineTo(-1.38, -0.58); // left outer wing
     chevronShape.closePath();
 
     const chevronGeo = new THREE.ExtrudeGeometry(chevronShape, {
@@ -353,13 +397,26 @@ export class RaceCourse {
     time: number,
     water: OceanWater,
     playerPos: THREE.Vector3,
-    isRacing: boolean
-  ): { checkpointPassed: boolean; cleanGatePass: boolean; lapCompleted: boolean; raceFinished: boolean } {
+    isRacing: boolean,
+  ): {
+    checkpointPassed: boolean;
+    cleanGatePass: boolean;
+    lapCompleted: boolean;
+    raceFinished: boolean;
+  } {
     // Animate bobbing buoys and active checkpoint beacon
     for (let i = 0; i < this.checkpoints.length; i++) {
       const gate = this.checkpoints[i];
-      const ly = water.getWaveHeight(gate.leftBasePos.x, gate.leftBasePos.z, time);
-      const ry = water.getWaveHeight(gate.rightBasePos.x, gate.rightBasePos.z, time);
+      const ly = water.getWaveHeight(
+        gate.leftBasePos.x,
+        gate.leftBasePos.z,
+        time,
+      );
+      const ry = water.getWaveHeight(
+        gate.rightBasePos.x,
+        gate.rightBasePos.z,
+        time,
+      );
       gate.leftBuoy.position.y = ly - 0.1;
       gate.rightBuoy.position.y = ry - 0.1;
       gate.leftBuoy.rotation.z = Math.sin(time * 2.1 + i) * 0.12;
@@ -373,8 +430,16 @@ export class RaceCourse {
 
     // Animate tall vertical amber light beacon at the active checkpoint gate
     const activeGate = this.checkpoints[this.nextCheckpointIndex];
-    const activeWaterY = water.getWaveHeight(activeGate.center.x, activeGate.center.z, time);
-    this.activeBeaconBeam.position.set(activeGate.center.x, activeWaterY - 0.2, activeGate.center.z);
+    const activeWaterY = water.getWaveHeight(
+      activeGate.center.x,
+      activeGate.center.z,
+      time,
+    );
+    this.activeBeaconBeam.position.set(
+      activeGate.center.x,
+      activeWaterY - 0.2,
+      activeGate.center.z,
+    );
     const pulse = 0.5 + 0.5 * Math.sin(time * 3.2);
     this.beaconInnerMat.opacity = 0.48 + pulse * 0.16;
     this.beaconOuterMat.opacity = 0.22 + pulse * 0.1;
@@ -385,7 +450,11 @@ export class RaceCourse {
     const targetGate = this.checkpoints[this.nextCheckpointIndex];
     this.guideArrow.visible = isRacing;
     if (isRacing) {
-      this.guideArrow.position.set(playerPos.x, playerPos.y + 4.35 + Math.sin(time * 4.0) * 0.1, playerPos.z);
+      this.guideArrow.position.set(
+        playerPos.x,
+        playerPos.y + 4.35 + Math.sin(time * 4.0) * 0.1,
+        playerPos.z,
+      );
       const dx = targetGate.center.x - playerPos.x;
       const dz = targetGate.center.z - playerPos.z;
       this.guideArrow.rotation.y = Math.atan2(-dx, -dz);
@@ -417,7 +486,7 @@ export class RaceCourse {
       r.mesh.rotation.set(
         isRacing ? 0.11 + Math.sin(time * 3 + i) * 0.04 : 0,
         r.heading,
-        Math.sin(time * 2.2 + i) * 0.06
+        Math.sin(time * 2.2 + i) * 0.06,
       );
 
       for (const prop of r.propellers) {
@@ -439,7 +508,9 @@ export class RaceCourse {
       if (distToGate < targetGate.width * 0.65) {
         checkpointPassed = true;
         // Clean pass if passing inside the red/green buoy corridor
-        const lateralOffset = Math.abs(dx * targetGate.right.x + dz * targetGate.right.z);
+        const lateralOffset = Math.abs(
+          dx * targetGate.right.x + dz * targetGate.right.z,
+        );
         cleanGatePass = lateralOffset <= targetGate.width * 0.48;
         this.passedCountThisLap++;
 
@@ -454,7 +525,8 @@ export class RaceCourse {
           }
         }
 
-        this.nextCheckpointIndex = (this.nextCheckpointIndex + 1) % this.checkpoints.length;
+        this.nextCheckpointIndex =
+          (this.nextCheckpointIndex + 1) % this.checkpoints.length;
         this.updateBeaconHighlights();
       }
     }
@@ -464,7 +536,8 @@ export class RaceCourse {
 
   private updateBeaconHighlights(): void {
     for (let i = 0; i < this.checkpoints.length; i++) {
-      const mat = this.checkpoints[i].beacon.material as THREE.MeshBasicMaterial;
+      const mat = this.checkpoints[i].beacon
+        .material as THREE.MeshBasicMaterial;
       if (i === this.nextCheckpointIndex) {
         mat.opacity = 0.92;
         mat.color.setHex(i === 0 ? 0xfacc15 : 0xffb800);
@@ -478,13 +551,20 @@ export class RaceCourse {
 
     const activeGate = this.checkpoints[this.nextCheckpointIndex];
     if (activeGate) {
-      this.activeBeaconBeam.position.set(activeGate.center.x, 0, activeGate.center.z);
+      this.activeBeaconBeam.position.set(
+        activeGate.center.x,
+        0,
+        activeGate.center.z,
+      );
     }
   }
 
   public getDistanceToNextGate(playerPos: THREE.Vector3): number {
     const targetGate = this.checkpoints[this.nextCheckpointIndex];
-    return Math.hypot(targetGate.center.x - playerPos.x, targetGate.center.z - playerPos.z);
+    return Math.hypot(
+      targetGate.center.x - playerPos.x,
+      targetGate.center.z - playerPos.z,
+    );
   }
 
   /**
@@ -501,7 +581,7 @@ export class RaceCourse {
     let bestU = ((hintT % 1) + 1) % 1;
 
     for (let offset = -halfWindow; offset <= halfWindow; offset++) {
-      const idxA = ((centerIdx + offset) % n + n) % n;
+      const idxA = (((centerIdx + offset) % n) + n) % n;
       const idxB = (idxA + 1) % n;
       const a = this.curveSamples[idxA];
       const b = this.curveSamples[idxB];
@@ -511,7 +591,10 @@ export class RaceCourse {
       const abLenSq = abx * abx + abz * abz;
       const apx = pos.x - a.x;
       const apz = pos.z - a.z;
-      const alpha = abLenSq > 1e-6 ? THREE.MathUtils.clamp((apx * abx + apz * abz) / abLenSq, 0, 1) : 0;
+      const alpha =
+        abLenSq > 1e-6
+          ? THREE.MathUtils.clamp((apx * abx + apz * abz) / abLenSq, 0, 1)
+          : 0;
 
       const cx = a.x + abx * alpha;
       const cz = a.z + abz * alpha;
@@ -568,7 +651,10 @@ export class RaceCourse {
     return this.rivals.length + 1;
   }
 
-  public getMinimapRacers(playerPos: THREE.Vector3, playerHeading: number): MinimapRacer[] {
+  public getMinimapRacers(
+    playerPos: THREE.Vector3,
+    playerHeading: number,
+  ): MinimapRacer[] {
     const list: MinimapRacer[] = this.rivals.map((r) => ({
       x: r.mesh.position.x,
       z: r.mesh.position.z,
