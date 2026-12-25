@@ -16,6 +16,45 @@ const WAVES: WaveComponent[] = [
   { dx: -0.92, dz: -0.39, amp: 0.09, freq: 0.21, speed: 2.95 },
 ];
 
+function formatGlslFloat(value: number): string {
+  if (!Number.isFinite(value)) {
+    throw new RangeError(`Expected finite GLSL float value, received ${value}`);
+  }
+  const normalized = value === 0 ? 0 : value;
+  const literal = String(normalized);
+  return literal.includes('.') || literal.includes('e') || literal.includes('E')
+    ? literal
+    : `${literal}.0`;
+}
+
+function buildWaveGlslBlocks(waves: readonly WaveComponent[]): string {
+  return waves
+    .map((wave, index) => {
+      const dx = formatGlslFloat(wave.dx);
+      const dz = formatGlslFloat(wave.dz);
+      const dzTerm =
+        wave.dz < 0
+          ? `- ${formatGlslFloat(Math.abs(wave.dz))} * z`
+          : `+ ${dz} * z`;
+      const amp = formatGlslFloat(wave.amp);
+      const freq = formatGlslFloat(wave.freq);
+      const speed = formatGlslFloat(wave.speed);
+
+      return [
+        `    // Wave ${index + 1}`,
+        `    {`,
+        `      float p = (${dx} * x ${dzTerm}) * ${freq} + uTime * ${speed};`,
+        `      float s = sin(p);`,
+        `      float c = cos(p);`,
+        `      y += s * ${amp};`,
+        `      dHx += c * ${amp} * ${freq} * ${dx};`,
+        `      dHz += c * ${amp} * ${freq} * ${dz};`,
+        `    }`,
+      ].join('\n');
+    })
+    .join('\n');
+}
+
 const WATER_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
   varying vec3 vWorldPos;
@@ -31,42 +70,7 @@ const WATER_VERTEX_SHADER = /* glsl */ `
     float dHx = 0.0;
     float dHz = 0.0;
 
-    // Wave 1
-    {
-      float p = (0.85 * x + 0.52 * z) * 0.048 + uTime * 1.45;
-      float s = sin(p);
-      float c = cos(p);
-      y += s * 0.42;
-      dHx += c * 0.42 * 0.048 * 0.85;
-      dHz += c * 0.42 * 0.048 * 0.52;
-    }
-    // Wave 2
-    {
-      float p = (-0.42 * x + 0.91 * z) * 0.075 + uTime * 1.85;
-      float s = sin(p);
-      float c = cos(p);
-      y += s * 0.28;
-      dHx += c * 0.28 * 0.075 * -0.42;
-      dHz += c * 0.28 * 0.075 * 0.91;
-    }
-    // Wave 3
-    {
-      float p = (0.28 * x - 0.96 * z) * 0.125 + uTime * 2.35;
-      float s = sin(p);
-      float c = cos(p);
-      y += s * 0.16;
-      dHx += c * 0.16 * 0.125 * 0.28;
-      dHz += c * 0.16 * 0.125 * -0.96;
-    }
-    // Wave 4
-    {
-      float p = (-0.92 * x - 0.39 * z) * 0.21 + uTime * 2.95;
-      float s = sin(p);
-      float c = cos(p);
-      y += s * 0.09;
-      dHx += c * 0.09 * 0.21 * -0.92;
-      dHz += c * 0.09 * 0.21 * -0.39;
-    }
+${buildWaveGlslBlocks(WAVES)}
 
     worldPosition.y += y;
     vWorldPos = worldPosition.xyz;
@@ -182,17 +186,5 @@ export class OceanWater {
       y += Math.sin((w.dx * x + w.dz * z) * w.freq + time * w.speed) * w.amp;
     }
     return y;
-  }
-
-  public getWaveNormal(x: number, z: number, time: number, target = new THREE.Vector3()): THREE.Vector3 {
-    let dHx = 0;
-    let dHz = 0;
-    for (let i = 0; i < WAVES.length; i++) {
-      const w = WAVES[i];
-      const c = Math.cos((w.dx * x + w.dz * z) * w.freq + time * w.speed);
-      dHx += c * w.amp * w.freq * w.dx;
-      dHz += c * w.amp * w.freq * w.dz;
-    }
-    return target.set(-dHx, 1, -dHz).normalize();
   }
 }

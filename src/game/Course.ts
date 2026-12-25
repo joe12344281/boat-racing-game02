@@ -97,7 +97,6 @@ export class RaceCourse {
       scene.add(beacon);
 
       this.checkpoints.push({
-        index: i,
         center,
         tangent,
         right,

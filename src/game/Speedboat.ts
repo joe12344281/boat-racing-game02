@@ -180,8 +180,6 @@ export function createSpeedboatMesh(primaryHex: number, accentHex: number): Spee
     propHub.position.set(0, -0.78, 0.24);
     for (let b = 0; b < 3; b++) {
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.26, 0.03), chromeMat);
-      blade.rotation.z = (b / 3) * Math.PI * 2;
-      blade.position.y = 0.1;
       const pivot = new THREE.Group();
       pivot.rotation.z = (b / 3) * Math.PI * 2;
       blade.position.set(0, 0.13, 0);
@@ -476,10 +474,6 @@ export class Speedboat {
 
   public getForwardVector(target = new THREE.Vector3()): THREE.Vector3 {
     return target.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
-  }
-
-  public getRightVector(target = new THREE.Vector3()): THREE.Vector3 {
-    return target.set(Math.cos(this.heading), 0, -Math.sin(this.heading));
   }
 
   private syncTransform(): void {
