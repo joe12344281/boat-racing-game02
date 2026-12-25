@@ -307,6 +307,42 @@ body,
   gap: 6px;
 }
 
+.minimap-toggle-btn {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-height: 26px;
+  padding: 2px 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.minimap-toggle-btn:active {
+  background: rgba(0, 229, 255, 0.2);
+  border-color: rgba(0, 229, 255, 0.5);
+  color: var(--text-primary);
+}
+
+.minimap-toggle-icon {
+  width: 12px;
+  height: 12px;
+  display: block;
+  flex-shrink: 0;
+  transition: transform 0.16s ease;
+}
+
 .pause-btn {
   width: 28px;
   height: 28px;
@@ -429,6 +465,17 @@ body,
   }
   to {
     transform: translate(-50%, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes bannerPopLeft {
+  from {
+    transform: translateY(-8px) scale(0.95);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
     opacity: 1;
   }
 }
@@ -753,6 +800,18 @@ kbd {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 10px;
+}
+
+.controls-grid-touch {
+  display: none;
+}
+
+#menu-overlay.touch-enabled .controls-grid-desktop {
+  display: none;
+}
+
+#menu-overlay.touch-enabled .controls-grid-touch {
+  display: grid;
 }
 
 .control-item {
@@ -1364,7 +1423,60 @@ kbd {
 }
 
 .hud.touch-enabled .hud-top {
+  display: contents;
+}
+
+.hud.touch-enabled .telemetry-card {
   display: none;
+}
+
+.hud.touch-enabled .minimap-card {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 96px);
+  right: calc(env(safe-area-inset-right, 0px) + 24px);
+  z-index: 11;
+  padding: 6px;
+  gap: 4px;
+  border-radius: 10px;
+}
+
+.hud.touch-enabled .minimap-header {
+  padding: 0;
+  gap: 4px;
+}
+
+.hud.touch-enabled .minimap-title,
+.hud.touch-enabled .minimap-actions {
+  display: none;
+}
+
+.hud.touch-enabled .minimap-toggle-btn {
+  display: inline-flex;
+  width: 100%;
+}
+
+.hud.touch-enabled #minimap-canvas {
+  width: 88px;
+  height: 88px;
+}
+
+.hud.touch-enabled .minimap-card.is-collapsed {
+  padding: 4px;
+  border-radius: 999px;
+}
+
+.hud.touch-enabled .minimap-card.is-collapsed #minimap-canvas {
+  display: none;
+}
+
+.hud.touch-enabled .minimap-card.is-collapsed .minimap-toggle-btn {
+  width: auto;
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+
+.hud.touch-enabled .minimap-card.is-collapsed .minimap-toggle-icon {
+  transform: rotate(180deg);
 }
 
 .hud.touch-enabled .mobile-top-bar {
@@ -1387,13 +1499,62 @@ kbd {
 }
 
 @media (pointer: coarse), (hover: none) {
+  .controls-grid-desktop {
+    display: none;
+  }
+  .controls-grid-touch {
+    display: grid;
+  }
   .touch-controls {
     display: flex;
   }
   .controls-bar,
   .hud-bottom,
-  .hud-top {
+  .telemetry-card {
     display: none;
+  }
+  .hud-top {
+    display: contents;
+  }
+  .minimap-card {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + 96px);
+    right: calc(env(safe-area-inset-right, 0px) + 24px);
+    z-index: 11;
+    padding: 6px;
+    gap: 4px;
+    border-radius: 10px;
+  }
+  .minimap-header {
+    padding: 0;
+    gap: 4px;
+  }
+  .minimap-title,
+  .minimap-actions {
+    display: none;
+  }
+  .minimap-toggle-btn {
+    display: inline-flex;
+    width: 100%;
+  }
+  #minimap-canvas {
+    width: 88px;
+    height: 88px;
+  }
+  .minimap-card.is-collapsed {
+    padding: 4px;
+    border-radius: 999px;
+  }
+  .minimap-card.is-collapsed #minimap-canvas {
+    display: none;
+  }
+  .minimap-card.is-collapsed .minimap-toggle-btn {
+    width: auto;
+    border-radius: 999px;
+    padding: 3px 9px;
+  }
+  .minimap-card.is-collapsed .minimap-toggle-icon {
+    transform: rotate(180deg);
   }
   .mobile-top-bar {
     display: flex;
@@ -1421,21 +1582,67 @@ kbd {
       calc(env(safe-area-inset-bottom, 0px) + 12px)
       calc(env(safe-area-inset-left, 0px) + 10px);
   }
-  .hud-top,
+  .telemetry-card,
   .hud-bottom {
     display: none;
+  }
+  .hud-top {
+    display: contents;
+  }
+  .minimap-card,
+  .hud.touch-enabled .minimap-card {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + 82px);
+    right: calc(env(safe-area-inset-right, 0px) + 10px);
+    z-index: 11;
+    padding: 6px;
+    gap: 4px;
+    border-radius: 10px;
+  }
+  .minimap-header {
+    padding: 0;
+    gap: 4px;
+  }
+  .minimap-title,
+  .minimap-actions {
+    display: none;
+  }
+  .minimap-toggle-btn {
+    display: inline-flex;
+    width: 100%;
+  }
+  #minimap-canvas,
+  .hud.touch-enabled #minimap-canvas {
+    width: 84px;
+    height: 84px;
+  }
+  .minimap-card.is-collapsed,
+  .hud.touch-enabled .minimap-card.is-collapsed {
+    padding: 4px;
+    border-radius: 999px;
+  }
+  .minimap-card.is-collapsed #minimap-canvas {
+    display: none;
+  }
+  .minimap-card.is-collapsed .minimap-toggle-btn {
+    width: auto;
+    border-radius: 999px;
+    padding: 3px 9px;
+  }
+  .minimap-card.is-collapsed .minimap-toggle-icon {
+    transform: rotate(180deg);
   }
   .mobile-top-bar {
     display: flex;
   }
   .checkpoint-banner {
-    top: calc(env(safe-area-inset-top, 0px) + 78px);
+    top: calc(env(safe-area-inset-top, 0px) + 82px);
   }
   .nitro-toast {
-    top: calc(env(safe-area-inset-top, 0px) + 116px);
+    top: calc(env(safe-area-inset-top, 0px) + 120px);
   }
   .boundary-warning {
-    top: calc(env(safe-area-inset-top, 0px) + 154px);
+    top: calc(env(safe-area-inset-top, 0px) + 158px);
     max-width: calc(100vw - 24px);
     white-space: normal;
     text-align: center;
@@ -1452,6 +1659,34 @@ kbd {
   }
 }
 
+/* Keep toasts clear of top-right docked minimap on portrait / narrow widths */
+@media (max-width: 520px) {
+  .checkpoint-banner,
+  .hud.touch-enabled .checkpoint-banner {
+    left: calc(env(safe-area-inset-left, 0px) + 10px);
+    transform: none;
+    max-width: calc(100vw - 122px);
+    padding: 6px 12px;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    animation-name: bannerPopLeft;
+  }
+  .nitro-toast,
+  .hud.touch-enabled .nitro-toast {
+    left: calc(env(safe-area-inset-left, 0px) + 10px);
+    transform: none;
+    max-width: calc(100vw - 122px);
+    padding: 5px 11px;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    animation-name: bannerPopLeft;
+  }
+  .boundary-warning,
+  .hud.touch-enabled .boundary-warning {
+    top: calc(env(safe-area-inset-top, 0px) + 204px);
+  }
+}
+
 /* Very narrow mobile viewports (e.g. 320px width) */
 @media (max-width: 375px) {
   .hud {
@@ -1460,6 +1695,33 @@ kbd {
       calc(env(safe-area-inset-right, 0px) + 8px)
       calc(env(safe-area-inset-bottom, 0px) + 10px)
       calc(env(safe-area-inset-left, 0px) + 8px);
+  }
+  .minimap-card,
+  .hud.touch-enabled .minimap-card {
+    top: calc(env(safe-area-inset-top, 0px) + 78px);
+    right: calc(env(safe-area-inset-right, 0px) + 8px);
+    padding: 5px;
+  }
+  #minimap-canvas,
+  .hud.touch-enabled #minimap-canvas {
+    width: 76px;
+    height: 76px;
+  }
+  .checkpoint-banner,
+  .hud.touch-enabled .checkpoint-banner {
+    top: calc(env(safe-area-inset-top, 0px) + 78px);
+    left: calc(env(safe-area-inset-left, 0px) + 8px);
+    max-width: calc(100vw - 110px);
+  }
+  .nitro-toast,
+  .hud.touch-enabled .nitro-toast {
+    top: calc(env(safe-area-inset-top, 0px) + 112px);
+    left: calc(env(safe-area-inset-left, 0px) + 8px);
+    max-width: calc(100vw - 110px);
+  }
+  .boundary-warning,
+  .hud.touch-enabled .boundary-warning {
+    top: calc(env(safe-area-inset-top, 0px) + 194px);
   }
   .mobile-top-bar {
     padding: 5px 6px 8px;
@@ -1522,6 +1784,20 @@ kbd {
 
 /* Short landscape viewports (e.g. 844x390) */
 @media (max-height: 460px) {
+  .minimap-card,
+  .hud.touch-enabled .minimap-card {
+    top: calc(env(safe-area-inset-top, 0px) + 80px);
+    padding: 5px;
+    gap: 3px;
+  }
+  #minimap-canvas,
+  .hud.touch-enabled #minimap-canvas {
+    width: 72px;
+    height: 72px;
+  }
+  .minimap-toggle-btn {
+    min-height: 24px;
+  }
   .touch-zone-right {
     gap: 8px;
   }
@@ -1556,6 +1832,7 @@ kbd {
   .boundary-warning,
   .modal-card,
   .pause-btn,
+  .minimap-toggle-btn,
   .utility-btn,
   .split-pill,
   .badge,
