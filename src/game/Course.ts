@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { BOAT_HALF_LENGTH, BOAT_MASS, BOAT_RADIUS } from './Collision';
-import { CheckpointGate, CollisionBody, Difficulty, MinimapRacer, ObstacleCollider } from './types';
+import {
+  CheckpointGate,
+  CollisionBody,
+  Difficulty,
+  MinimapRacer,
+  ObstacleCollider,
+  OffCourseWarning,
+} from './types';
 import { createSpeedboatMesh } from './Speedboat';
 import { OceanWater } from './Water';
 
@@ -48,6 +55,7 @@ export class RaceCourse {
   public startHeading = 0;
 
   private readonly guideArrow: THREE.Group;
+  private readonly guideChevronMat: THREE.MeshStandardMaterial;
   private readonly activeBeaconBeam: THREE.Group;
   private readonly beaconInnerMat: THREE.MeshBasicMaterial;
   private readonly beaconOuterMat: THREE.MeshBasicMaterial;
@@ -67,6 +75,14 @@ export class RaceCourse {
   public currentLap = 1;
   public nextCheckpointIndex = 1;
   public passedCountThisLap = 0;
+
+  // Off-course warning detection state
+  private wrongWayTimer = 0;
+  private wrongWayActive = false;
+  private missedGateActive = false;
+  private hasCrossedGatePlane = false;
+  private prevAlongTangent: number | null = null;
+  private offCourseWarning: OffCourseWarning = null;
 
   constructor(scene: THREE.Scene) {
     // Scenic closed-loop offshore racing circuit around the central lighthouse island
@@ -173,7 +189,9 @@ export class RaceCourse {
     this.startHeading = Math.atan2(-startGate.tangent.x, -startGate.tangent.z);
 
     // 3D Floating Next-Checkpoint Chevron indicator above the boat
-    this.guideArrow = this.createGuideArrow();
+    const guideAssets = this.createGuideArrow();
+    this.guideArrow = guideAssets.group;
+    this.guideChevronMat = guideAssets.chevronMat;
     scene.add(this.guideArrow);
 
     // Tall vertical amber light beacon above the active checkpoint gate (>= 24 m tall)
@@ -308,7 +326,7 @@ export class RaceCourse {
     scene.add(arch);
   }
 
-  private createGuideArrow(): THREE.Group {
+  private createGuideArrow(): { group: THREE.Group; chevronMat: THREE.MeshStandardMaterial } {
     const group = new THREE.Group();
 
     // Flat, wide V-shaped blue chevron pointing along -Z
@@ -357,7 +375,7 @@ export class RaceCourse {
     tiltPivot.add(chevronMesh);
     group.add(tiltPivot);
 
-    return group;
+    return { group, chevronMat };
   }
 
   private createActiveBeaconBeam(): {
@@ -423,6 +441,7 @@ export class RaceCourse {
     this.currentLap = 1;
     this.nextCheckpointIndex = 1;
     this.passedCountThisLap = 0;
+    this.clearOffCourseState();
 
     // Reset buoy wobble state
     for (let i = 0; i < this.buoyWobbles.length; i++) {
@@ -463,6 +482,42 @@ export class RaceCourse {
       rival.mesh.rotation.set(0, rival.heading, 0);
     });
     this.updateBeaconHighlights();
+  }
+
+  public clearOffCourseState(): void {
+    this.wrongWayTimer = 0;
+    this.wrongWayActive = false;
+    this.missedGateActive = false;
+    this.hasCrossedGatePlane = false;
+    this.prevAlongTangent = null;
+    this.offCourseWarning = null;
+    this.updateGuideChevronStyle(false);
+  }
+
+  private updateGuideChevronStyle(isOffCourse: boolean): void {
+    if (isOffCourse) {
+      this.guideChevronMat.color.setHex(0xffb800);
+      this.guideChevronMat.emissive.setHex(0xd97706);
+      this.guideChevronMat.emissiveIntensity = 0.85;
+    } else {
+      this.guideChevronMat.color.setHex(0x00e5ff);
+      this.guideChevronMat.emissive.setHex(0x0284c7);
+      this.guideChevronMat.emissiveIntensity = 0.72;
+    }
+  }
+
+  public getLastPassedGateTransform(): { position: THREE.Vector3; heading: number } {
+    const count = this.checkpoints.length;
+    const lastIndex = (this.nextCheckpointIndex - 1 + count) % count;
+    const lastGate = this.checkpoints[lastIndex];
+    const nextGate = this.checkpoints[this.nextCheckpointIndex];
+    const dx = nextGate.center.x - lastGate.center.x;
+    const dz = nextGate.center.z - lastGate.center.z;
+    const heading = Math.atan2(-dx, -dz);
+    return {
+      position: lastGate.center.clone(),
+      heading,
+    };
   }
 
   public triggerBuoyImpact(gateIndex: number, side: 'left' | 'right', intensity: number): void {
@@ -588,8 +643,16 @@ export class RaceCourse {
     time: number,
     water: OceanWater,
     playerPos: THREE.Vector3,
-    isRacing: boolean
-  ): { checkpointPassed: boolean; cleanGatePass: boolean; lapCompleted: boolean; raceFinished: boolean } {
+    isRacing: boolean,
+    playerHeading = 0,
+    playerVelocity?: THREE.Vector3
+  ): {
+    checkpointPassed: boolean;
+    cleanGatePass: boolean;
+    lapCompleted: boolean;
+    raceFinished: boolean;
+    offCourseWarning: OffCourseWarning;
+  } {
     // Animate bobbing buoys (plus spring-damped impact wobble) and active checkpoint beacon
     for (let i = 0; i < this.checkpoints.length; i++) {
       const gate = this.checkpoints[i];
@@ -644,8 +707,9 @@ export class RaceCourse {
       const dx = playerPos.x - targetGate.center.x;
       const dz = playerPos.z - targetGate.center.z;
       const distToGate = Math.hypot(dx, dz);
+      const captureRadius = targetGate.width * 0.65;
 
-      if (distToGate < targetGate.width * 0.65) {
+      if (distToGate < captureRadius) {
         checkpointPassed = true;
         // Clean pass if passing inside the red/green buoy corridor
         const lateralOffset = Math.abs(dx * targetGate.right.x + dz * targetGate.right.z);
@@ -664,11 +728,79 @@ export class RaceCourse {
         }
 
         this.nextCheckpointIndex = (this.nextCheckpointIndex + 1) % this.checkpoints.length;
+        this.clearOffCourseState();
         this.updateBeaconHighlights();
+      } else {
+        // Off-course detection: missed gate and wrong-way travel
+        const fwdX = -Math.sin(playerHeading);
+        const fwdZ = -Math.cos(playerHeading);
+        const toGateNormX = distToGate > 1e-4 ? -dx / distToGate : targetGate.tangent.x;
+        const toGateNormZ = distToGate > 1e-4 ? -dz / distToGate : targetGate.tangent.z;
+        const facingGateDot = fwdX * toGateNormX + fwdZ * toGateNormZ;
+        const headingTangentDot = fwdX * targetGate.tangent.x + fwdZ * targetGate.tangent.z;
+
+        const vx = playerVelocity ? playerVelocity.x : 0;
+        const vz = playerVelocity ? playerVelocity.z : 0;
+        const speed = Math.hypot(vx, vz);
+        const velDotTangent =
+          speed > 1.5 ? (vx * targetGate.tangent.x + vz * targetGate.tangent.z) / speed : 0;
+        const velDotToGate =
+          speed > 1.5 ? (vx * toGateNormX + vz * toGateNormZ) / speed : 0;
+        const radialVel = distToGate > 1e-4 ? (dx * vx + dz * vz) / distToGate : 0;
+
+        // 1. Missed gate: crossed past active gate plane outside 22.1m capture radius and moving away
+        const alongTangent = dx * targetGate.tangent.x + dz * targetGate.tangent.z;
+        if (this.prevAlongTangent !== null && this.prevAlongTangent <= 0 && alongTangent > 0) {
+          this.hasCrossedGatePlane = true;
+        }
+        this.prevAlongTangent = alongTangent;
+
+        if (
+          (this.hasCrossedGatePlane || (alongTangent > 6 && distToGate < 260)) &&
+          alongTangent > 0 &&
+          radialVel > 1.0 &&
+          facingGateDot < 0.35
+        ) {
+          this.missedGateActive = true;
+        }
+
+        // 2. Wrong way: moving opposite the active gate tangent or turned away from the active gate for > 0.6s
+        const movingOppositeTangent = speed > 1.5 && velDotTangent < -0.35 && velDotToGate < 0.25;
+        const turnedAwayFromGate = headingTangentDot < -0.4 && facingGateDot < -0.25;
+        if (movingOppositeTangent || turnedAwayFromGate) {
+          this.wrongWayTimer += dt;
+          if (this.wrongWayTimer > 0.6) {
+            this.wrongWayActive = true;
+          }
+        } else {
+          this.wrongWayTimer = 0;
+        }
+
+        // Clear immediately once the player faces the active gate again (and isn't reversing away)
+        if (facingGateDot >= 0.4 && velDotToGate >= -0.2) {
+          this.wrongWayTimer = 0;
+          this.wrongWayActive = false;
+          this.missedGateActive = false;
+        }
+
+        this.offCourseWarning = this.missedGateActive
+          ? 'missed-gate'
+          : this.wrongWayActive
+            ? 'wrong-way'
+            : null;
+        this.updateGuideChevronStyle(this.offCourseWarning !== null);
       }
+    } else if (this.offCourseWarning !== null) {
+      this.clearOffCourseState();
     }
 
-    return { checkpointPassed, cleanGatePass, lapCompleted, raceFinished };
+    return {
+      checkpointPassed,
+      cleanGatePass,
+      lapCompleted,
+      raceFinished,
+      offCourseWarning: this.offCourseWarning,
+    };
   }
 
   private updateBeaconHighlights(): void {

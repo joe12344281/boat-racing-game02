@@ -20,6 +20,7 @@ import {
   GamePhase,
   ObstacleCollider,
   ObstacleKind,
+  OffCourseWarning,
   RaceSnapshot,
 } from './types';
 import { OceanWater } from './Water';
@@ -67,6 +68,7 @@ export class Game {
   private wasAirborne = false;
   private waveJumpCooldown = 0;
   private isBoundaryWarningActive = false;
+  private lastOffCourseWarning: OffCourseWarning = null;
 
   // Collision feedback state (cleanly cleared on reset)
   private impactShakeIntensity = 0;
@@ -94,7 +96,7 @@ export class Game {
     this.renderer.domElement.setAttribute('role', 'application');
     this.renderer.domElement.setAttribute('aria-label', 'HydroVeloce 3D speedboat racing canvas');
     this.renderer.domElement.textContent =
-      'Interactive 3D speedboat racing course. Use W/S or Up/Down to throttle, A/D or Left/Right to steer, Shift or Space for nitro boost, R to reset, C to switch camera, M to mute, and Escape or P to pause.';
+      'Interactive 3D speedboat racing course. Use W/S or Up/Down to throttle, A/D or Left/Right to steer, Shift or Space for nitro boost, R to respawn at gate, Shift+R to restart race, C to switch camera, M to mute, and Escape or P to pause.';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -155,17 +157,65 @@ export class Game {
     this.wasAirborne = false;
     this.waveJumpCooldown = 0;
     this.isBoundaryWarningActive = false;
+    this.lastOffCourseWarning = null;
     this.impactShakeIntensity = 0;
     this.impactShakeTime = 0;
     this.playerSplashCooldown = 0;
     this.rivalSplashCooldown = 0;
     this.audio.resetCooldowns();
 
-    // Snap camera immediately behind boat so there's no sweeping jump
+    this.snapCameraBehindBoat();
+  }
+
+  private snapCameraBehindBoat(): void {
     const fwd = this.boat.getForwardVector(this.tempVecA);
-    this.camCurrentPos.copy(this.boat.position).addScaledVector(fwd, -15);
-    this.camCurrentPos.y += 6.5;
-    this.camCurrentLook.copy(this.boat.position).addScaledVector(fwd, 10);
+    let backDist = 15;
+    let height = 6.5;
+    let lookAhead = 10;
+
+    if (this.cameraMode === 'close') {
+      backDist = 9.8;
+      height = 3.4;
+      lookAhead = 18;
+    } else if (this.cameraMode === 'overhead') {
+      backDist = 26;
+      height = 24;
+      lookAhead = 10;
+    }
+
+    this.camCurrentPos
+      .copy(this.boat.position)
+      .addScaledVector(fwd, -backDist);
+    this.camCurrentPos.y = Math.max(
+      this.water.getWaveHeight(this.camCurrentPos.x, this.camCurrentPos.z, this.elapsedTime) + 1.6,
+      this.boat.position.y + height
+    );
+    this.camCurrentLook.copy(this.boat.position).addScaledVector(fwd, lookAhead);
+    this.camCurrentLook.y = this.boat.position.y + 1.2;
+
+    this.camera.position.copy(this.camCurrentPos);
+    this.camera.lookAt(this.camCurrentLook);
+  }
+
+  public respawnAtLastGate(): void {
+    if (this.phase !== 'racing') return;
+
+    const { position, heading } = this.course.getLastPassedGateTransform();
+    position.y = this.water.getWaveHeight(position.x, position.z, this.elapsedTime) + 0.14;
+
+    this.boat.respawn(position, heading);
+    this.course.clearOffCourseState();
+    this.effects.clear();
+    this.carveTimer = 0;
+    this.airborneTimer = 0;
+    this.wasAirborne = false;
+    this.isBoundaryWarningActive = false;
+    this.lastOffCourseWarning = null;
+    this.impactShakeIntensity = 0;
+    this.impactShakeTime = 0;
+
+    this.snapCameraBehindBoat();
+    this.announcer.announceStatus('Respawned at last gate', { bypassThrottle: true });
   }
 
   public startCountdown(): void {
@@ -243,8 +293,12 @@ export class Game {
         this.togglePause();
       } else if (e.code === 'KeyC' && this.phase !== 'menu') {
         this.cycleCamera();
-      } else if (e.code === 'KeyR' && this.phase !== 'menu') {
-        this.startCountdown();
+      } else if (e.code === 'KeyR' && this.phase === 'racing' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.shiftKey) {
+          this.startCountdown();
+        } else {
+          this.respawnAtLastGate();
+        }
       } else if (e.code === 'KeyM') {
         const muted = this.audio.toggleMute();
         this.hud.setMuteState(muted);
@@ -566,6 +620,7 @@ export class Game {
         countdownValue: '',
         cameraMode: this.cameraMode,
         showBoundaryWarning: false,
+        offCourseWarning: null,
         elapsedTime: this.elapsedTime,
       };
       const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);
@@ -638,8 +693,20 @@ export class Game {
       this.elapsedTime,
       this.water,
       telemetry.position,
-      this.phase === 'racing'
+      this.phase === 'racing',
+      telemetry.heading,
+      this.boat.velocity
     );
+
+    const activeOffCourse = this.phase === 'racing' ? progress.offCourseWarning : null;
+    if (activeOffCourse !== this.lastOffCourseWarning) {
+      this.lastOffCourseWarning = activeOffCourse;
+      if (activeOffCourse === 'wrong-way') {
+        this.announcer.announceStatus('Wrong way. Press R to respawn.', { bypassThrottle: true });
+      } else if (activeOffCourse === 'missed-gate') {
+        this.announcer.announceStatus('Missed gate. Press R to respawn.', { bypassThrottle: true });
+      }
+    }
 
     // Skill-based nitro rewards: tight high-speed turns & wave jumps
     if (this.phase === 'racing') {
@@ -771,6 +838,7 @@ export class Game {
       countdownValue,
       cameraMode: this.cameraMode,
       showBoundaryWarning: this.phase === 'racing' && this.isBoundaryWarningActive,
+      offCourseWarning: activeOffCourse,
       elapsedTime: this.elapsedTime,
     };
 

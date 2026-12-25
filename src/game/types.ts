@@ -10,6 +10,8 @@ export type CameraMode = 'chase' | 'close' | 'overhead';
 
 export type Difficulty = 'normal' | 'hard';
 
+export type OffCourseWarning = 'wrong-way' | 'missed-gate' | null;
+
 export interface BoatInput {
   throttle: number; // -1 to 1
   steer: number; // -1 (left) to 1 (right)
@@ -85,6 +87,7 @@ export interface RaceSnapshot {
   countdownValue: string;
   cameraMode: CameraMode;
   showBoundaryWarning: boolean;
+  offCourseWarning: OffCourseWarning;
   elapsedTime: number;
 }
 

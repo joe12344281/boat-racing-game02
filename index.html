@@ -50,7 +50,7 @@
               class="mobile-action-btn"
               type="button"
               aria-label="Restart Race"
-              title="Restart Race (R)"
+              title="Restart Race (Shift+R)"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
@@ -130,7 +130,7 @@
                   class="pause-btn"
                   type="button"
                   aria-label="Restart Race"
-                  title="Restart Race (R)"
+                  title="Restart Race (Shift+R)"
                 >
                   <svg
                     class="pause-icon"
@@ -191,6 +191,35 @@
         <!-- Skill-based Nitro Reward Toast -->
         <div id="nitro-toast" class="nitro-toast hidden">CLEAN GATE +15% NITRO</div>
 
+        <!-- Persistent Off-Course Warning Banner (Wrong Way / Missed Gate) -->
+        <div
+          id="off-course-warning"
+          class="off-course-warning hidden"
+          role="status"
+          aria-live="polite"
+        >
+          <div class="off-course-header">
+            <svg
+              class="off-course-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            <span id="off-course-title" class="off-course-title mono">WRONG WAY</span>
+          </div>
+          <div class="off-course-prompt mono">
+            PRESS <kbd class="kbd-amber">R</kbd> TO RESPAWN
+          </div>
+        </div>
+
         <!-- Soft Out-of-Bounds Warning Banner -->
         <div id="boundary-warning" class="boundary-warning hidden" role="status" aria-live="polite">
           Approaching course boundary — turn back
@@ -218,7 +247,7 @@
               <div class="pill-divider" aria-hidden="true"></div>
               <div class="control-pill">
                 <kbd class="kbd-slate">R</kbd>
-                <span>Reset</span>
+                <span>Respawn</span>
               </div>
             </footer>
 
@@ -471,6 +500,14 @@
             <div class="control-item">
               <div class="keys"><kbd class="kbd-slate">C</kbd> <kbd class="kbd-slate">M</kbd> <kbd class="kbd-slate">Esc</kbd></div>
               <span>Camera / Audio / Pause</span>
+            </div>
+            <div class="control-item">
+              <div class="keys"><kbd class="kbd-slate">R</kbd></div>
+              <span>Respawn at Gate</span>
+            </div>
+            <div class="control-item">
+              <div class="keys"><kbd class="kbd-slate">Shift+R</kbd></div>
+              <span>Restart Race</span>
             </div>
           </div>
 
