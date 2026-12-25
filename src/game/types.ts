@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 
+export const ARENA_BOUNDARY_RADIUS = 450;
+export const BOUNDARY_WARNING_ENTER_RADIUS = 390;
+export const BOUNDARY_WARNING_EXIT_RADIUS = 380;
+
 export type GamePhase = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 
 export type CameraMode = 'chase' | 'close' | 'overhead';
@@ -31,7 +35,6 @@ export interface IslandCollider {
 }
 
 export interface CheckpointGate {
-  index: number;
   center: THREE.Vector3;
   tangent: THREE.Vector3;
   right: THREE.Vector3;
@@ -58,6 +61,8 @@ export interface RaceSnapshot {
   topSpeedKnots: number;
   countdownValue: string;
   cameraMode: CameraMode;
+  showBoundaryWarning: boolean;
+  elapsedTime: number;
 }
 
 export interface MinimapRacer {

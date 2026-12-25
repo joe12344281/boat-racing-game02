@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BoatInput, BoatTelemetry, IslandCollider } from './types';
+import { ARENA_BOUNDARY_RADIUS, BoatInput, BoatTelemetry, IslandCollider } from './types';
 import { OceanWater } from './Water';
 
 export interface SpeedboatVisuals {
@@ -180,8 +180,6 @@ export function createSpeedboatMesh(primaryHex: number, accentHex: number): Spee
     propHub.position.set(0, -0.78, 0.24);
     for (let b = 0; b < 3; b++) {
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.26, 0.03), chromeMat);
-      blade.rotation.z = (b / 3) * Math.PI * 2;
-      blade.position.y = 0.1;
       const pivot = new THREE.Group();
       pivot.rotation.z = (b / 3) * Math.PI * 2;
       blade.position.set(0, 0.13, 0);
@@ -375,6 +373,17 @@ export class Speedboat {
       }
     }
 
+    // Soft inward pushback beyond the 450 m arena boundary
+    const radialDist = Math.hypot(this.position.x, this.position.z);
+    if (radialDist > ARENA_BOUNDARY_RADIUS) {
+      const nx = this.position.x / radialDist;
+      const nz = this.position.z / radialDist;
+      const excess = radialDist - ARENA_BOUNDARY_RADIUS;
+      const pushback = Math.min(excess * 1.8 + 12, 48) * dt;
+      this.velocity.x -= nx * pushback;
+      this.velocity.z -= nz * pushback;
+    }
+
     // 4-point wave buoyancy sampling (bow, stern, port, starboard)
     const bowX = this.position.x + this.forwardVec.x * 3.1;
     const bowZ = this.position.z + this.forwardVec.z * 3.1;
@@ -465,10 +474,6 @@ export class Speedboat {
 
   public getForwardVector(target = new THREE.Vector3()): THREE.Vector3 {
     return target.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
-  }
-
-  public getRightVector(target = new THREE.Vector3()): THREE.Vector3 {
-    return target.set(Math.cos(this.heading), 0, -Math.sin(this.heading));
   }
 
   private syncTransform(): void {

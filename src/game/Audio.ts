@@ -77,10 +77,6 @@ export class SoundEngine {
     }
   }
 
-  public isMuted(): boolean {
-    return this.muted;
-  }
-
   public toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {

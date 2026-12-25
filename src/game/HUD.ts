@@ -1,21 +1,64 @@
 import * as THREE from 'three';
-import { BoatTelemetry, CheckpointGate, Difficulty, MinimapRacer, RaceSnapshot } from './types';
+import {
+  ARENA_BOUNDARY_RADIUS,
+  BoatInput,
+  BoatTelemetry,
+  CheckpointGate,
+  Difficulty,
+  MinimapRacer,
+  RaceSnapshot,
+} from './types';
+
+type TouchControlAction = 'left' | 'right' | 'throttle' | 'brake' | 'boost';
 
 const SPEED_ARC_LENGTH = Math.PI * 72; // Semi-circle path M 18 90 A 72 72 0 0 1 162 90
 const MINIMAP_LOGICAL_SIZE = 124;
 
-function formatTime(seconds: number): string {
+export function formatTime(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
   const hundredths = Math.floor((seconds * 100) % 100);
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
 }
 
-function ordinalLower(rank: number): string {
+export function ordinalLower(rank: number): string {
   if (rank === 1) return '1st';
   if (rank === 2) return '2nd';
   if (rank === 3) return '3rd';
   return `${rank}th`;
+}
+
+const COARSE_BEARINGS = [
+  'ahead',
+  'ahead right',
+  'right',
+  'behind right',
+  'behind',
+  'behind left',
+  'left',
+  'ahead left',
+] as const;
+
+export type CoarseBearing = (typeof COARSE_BEARINGS)[number];
+
+/**
+ * Converts a target world position relative to the boat's position and heading
+ * (where forward is (-sin(heading), 0, -cos(heading)) and right is (cos(heading), 0, -sin(heading)))
+ * into one of eight coarse directional labels.
+ */
+export function relativeBearingLabel(
+  boatPos: { x: number; z: number },
+  boatHeading: number,
+  targetPos: { x: number; z: number }
+): CoarseBearing {
+  const dx = targetPos.x - boatPos.x;
+  const dz = targetPos.z - boatPos.z;
+  const fwdDot = dx * -Math.sin(boatHeading) + dz * -Math.cos(boatHeading);
+  const rightDot = dx * Math.cos(boatHeading) + dz * -Math.sin(boatHeading);
+  const rel = Math.atan2(rightDot, fwdDot);
+  const sector = Math.round(rel / (Math.PI / 4));
+  const idx = ((sector % 8) + 8) % 8;
+  return COARSE_BEARINGS[idx];
 }
 
 function formatSplitDelta(delta: number | null): string {
@@ -50,12 +93,15 @@ export class HUD {
   private readonly countdownText: HTMLElement;
   private readonly checkpointBanner: HTMLElement;
   private readonly nitroToast: HTMLElement;
+  private readonly contextLostBanner: HTMLElement;
+  private readonly boundaryWarning: HTMLElement;
 
   private readonly posEl: HTMLElement;
   private readonly totalRacersEl: HTMLElement;
   private readonly lapEl: HTMLElement;
   private readonly gatesEl: HTMLElement;
   private readonly nextGateDistEl: HTMLElement;
+  private readonly nextGateBearingEl: HTMLElement | null;
   private readonly timeEl: HTMLElement;
   private readonly splitDeltaEl: HTMLElement;
   private readonly bestLapEl: HTMLElement;
@@ -69,12 +115,29 @@ export class HUD {
   private readonly boostSegments: HTMLElement[];
 
   private readonly pauseBtn: HTMLButtonElement;
+  private readonly restartBtn: HTMLButtonElement;
   private readonly pauseIconEl: Element;
   private readonly playIconEl: Element;
+  private readonly mobileRestartBtn: HTMLButtonElement;
+  private readonly mobilePauseBtn: HTMLButtonElement;
+  private readonly mobilePauseIconEl: Element;
+  private readonly mobilePlayIconEl: Element;
+  private readonly mobileSpeedEl: HTMLElement;
+  private readonly mobilePosEl: HTMLElement;
+  private readonly mobileLapEl: HTMLElement;
+  private readonly mobileTimeEl: HTMLElement;
+  private readonly mobileGatesEl: HTMLElement;
+  private readonly mobileNextGateEl: HTMLElement;
+  private readonly mobileBoostFillEl: HTMLElement;
+  private readonly mobileBoostPctEl: HTMLElement;
   private readonly pauseLapEl: HTMLElement;
   private readonly pauseTimeEl: HTMLElement;
   private readonly pauseCameraBtn: HTMLButtonElement;
   private readonly pauseMuteBtn: HTMLButtonElement;
+
+  private readonly touchControlButtons = new Map<TouchControlAction, HTMLButtonElement>();
+  private readonly activeTouchPointers = new Map<number, TouchControlAction>();
+  private readonly touchInput: BoatInput = { throttle: 0, steer: 0, boost: false };
 
   private readonly finishPositionEl: HTMLElement;
   private readonly finishTimeEl: HTMLElement;
@@ -92,6 +155,7 @@ export class HUD {
   private bannerTimeout: number | null = null;
   private nitroToastTimeout: number | null = null;
   private lastCountdownShown = '';
+  private lastBearing = '';
   private displayedArcRatio = 0;
 
   constructor(callbacks: HUDCallbacks) {
@@ -103,12 +167,15 @@ export class HUD {
     this.countdownText = document.getElementById('countdown-text')!;
     this.checkpointBanner = document.getElementById('checkpoint-banner')!;
     this.nitroToast = document.getElementById('nitro-toast')!;
+    this.contextLostBanner = document.getElementById('context-lost-banner')!;
+    this.boundaryWarning = document.getElementById('boundary-warning')!;
 
     this.posEl = document.getElementById('hud-position')!;
     this.totalRacersEl = document.getElementById('hud-total-racers')!;
     this.lapEl = document.getElementById('hud-lap')!;
     this.gatesEl = document.getElementById('hud-gates')!;
     this.nextGateDistEl = document.getElementById('hud-next-gate-dist')!;
+    this.nextGateBearingEl = document.getElementById('hud-next-gate-bearing');
     this.timeEl = document.getElementById('hud-time')!;
     this.splitDeltaEl = document.getElementById('hud-split-delta')!;
     this.bestLapEl = document.getElementById('hud-best-lap')!;
@@ -128,8 +195,21 @@ export class HUD {
     );
 
     this.pauseBtn = document.getElementById('btn-pause') as HTMLButtonElement;
+    this.restartBtn = document.getElementById('btn-restart') as HTMLButtonElement;
     this.pauseIconEl = document.getElementById('icon-pause')!;
     this.playIconEl = document.getElementById('icon-play')!;
+    this.mobileRestartBtn = document.getElementById('btn-mobile-restart') as HTMLButtonElement;
+    this.mobilePauseBtn = document.getElementById('btn-mobile-pause') as HTMLButtonElement;
+    this.mobilePauseIconEl = document.getElementById('icon-mobile-pause')!;
+    this.mobilePlayIconEl = document.getElementById('icon-mobile-play')!;
+    this.mobileSpeedEl = document.getElementById('hud-mobile-speed')!;
+    this.mobilePosEl = document.getElementById('hud-mobile-pos')!;
+    this.mobileLapEl = document.getElementById('hud-mobile-lap')!;
+    this.mobileTimeEl = document.getElementById('hud-mobile-time')!;
+    this.mobileGatesEl = document.getElementById('hud-mobile-gates')!;
+    this.mobileNextGateEl = document.getElementById('hud-mobile-next-gate')!;
+    this.mobileBoostFillEl = document.getElementById('hud-mobile-boost-fill')!;
+    this.mobileBoostPctEl = document.getElementById('hud-mobile-boost-pct')!;
     this.pauseLapEl = document.getElementById('pause-lap')!;
     this.pauseTimeEl = document.getElementById('pause-time')!;
     this.pauseCameraBtn = document.getElementById('btn-pause-camera') as HTMLButtonElement;
@@ -157,7 +237,10 @@ export class HUD {
     document.getElementById('btn-play-again')!.addEventListener('click', callbacks.onRestart);
     document.getElementById('btn-resume')!.addEventListener('click', callbacks.onTogglePause);
     document.getElementById('btn-pause-restart')!.addEventListener('click', callbacks.onRestart);
+    this.restartBtn.addEventListener('click', callbacks.onRestart);
+    this.mobileRestartBtn.addEventListener('click', callbacks.onRestart);
     this.pauseBtn.addEventListener('click', callbacks.onTogglePause);
+    this.mobilePauseBtn.addEventListener('click', callbacks.onTogglePause);
 
     document.getElementById('btn-camera')!.addEventListener('click', callbacks.onToggleCamera);
     this.pauseCameraBtn.addEventListener('click', callbacks.onToggleCamera);
@@ -179,6 +262,123 @@ export class HUD {
     };
     this.diffNormalBtn.addEventListener('click', () => selectDifficulty('normal'));
     this.diffHardBtn.addEventListener('click', () => selectDifficulty('hard'));
+
+    this.initTouchControls();
+  }
+
+  private initTouchControls(): void {
+    const coarseMedia = window.matchMedia('(pointer: coarse)');
+    const updateTouchVisibility = () => {
+      const hasTouch = coarseMedia.matches || (navigator.maxTouchPoints ?? 0) > 0;
+      this.hudEl.classList.toggle('touch-enabled', hasTouch);
+    };
+    updateTouchVisibility();
+    coarseMedia.addEventListener?.('change', updateTouchVisibility);
+
+    // Also enable touch controls immediately if the user touches the screen on hybrid devices
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType === 'touch') {
+          this.hudEl.classList.add('touch-enabled');
+        }
+      },
+      { passive: true }
+    );
+
+    const touchContainer = document.getElementById('touch-controls');
+    touchContainer?.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    const buttons = document.querySelectorAll<HTMLButtonElement>('[data-touch-control]');
+    buttons.forEach((btn) => {
+      const action = btn.dataset.touchControl as TouchControlAction | undefined;
+      if (!action) return;
+      this.touchControlButtons.set(action, btn);
+
+      const releasePointer = (pointerId: number) => {
+        if (!this.activeTouchPointers.has(pointerId)) return;
+        this.activeTouchPointers.delete(pointerId);
+        this.syncTouchInputState();
+      };
+
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (e.pointerType === 'touch') {
+          this.hudEl.classList.add('touch-enabled');
+        }
+        try {
+          btn.setPointerCapture?.(e.pointerId);
+        } catch {
+          // Synthetic PointerEvents in automated tests may not have an active pointer to capture
+        }
+        this.activeTouchPointers.set(e.pointerId, action);
+        this.syncTouchInputState();
+      });
+
+      btn.addEventListener('pointerup', (e) => {
+        e.preventDefault();
+        releasePointer(e.pointerId);
+      });
+
+      btn.addEventListener('pointercancel', (e) => {
+        releasePointer(e.pointerId);
+      });
+
+      btn.addEventListener('lostpointercapture', (e) => {
+        releasePointer(e.pointerId);
+      });
+
+      btn.addEventListener('pointerleave', (e) => {
+        // Release if pointer capture is not held so controls never stick when a gesture leaves
+        let hasCapture = false;
+        try {
+          hasCapture = btn.hasPointerCapture?.(e.pointerId) ?? false;
+        } catch {
+          hasCapture = false;
+        }
+        if (!hasCapture) {
+          releasePointer(e.pointerId);
+        }
+      });
+    });
+  }
+
+  private syncTouchInputState(): void {
+    let left = false;
+    let right = false;
+    let throttle = false;
+    let brake = false;
+    let boost = false;
+
+    for (const action of this.activeTouchPointers.values()) {
+      if (action === 'left') left = true;
+      else if (action === 'right') right = true;
+      else if (action === 'throttle') throttle = true;
+      else if (action === 'brake') brake = true;
+      else if (action === 'boost') boost = true;
+    }
+
+    this.touchInput.steer = (right ? 1 : 0) - (left ? 1 : 0);
+    this.touchInput.throttle = (throttle ? 1 : 0) - (brake ? 1 : 0);
+    this.touchInput.boost = boost;
+
+    this.touchControlButtons.get('left')?.classList.toggle('is-pressed', left);
+    this.touchControlButtons.get('right')?.classList.toggle('is-pressed', right);
+    this.touchControlButtons.get('throttle')?.classList.toggle('is-pressed', throttle);
+    this.touchControlButtons.get('brake')?.classList.toggle('is-pressed', brake);
+    this.touchControlButtons.get('boost')?.classList.toggle('is-pressed', boost);
+  }
+
+  public getTouchInput(): Readonly<BoatInput> {
+    return this.touchInput;
+  }
+
+  public clearTouchInput(): void {
+    if (this.activeTouchPointers.size === 0 && this.touchInput.throttle === 0 && this.touchInput.steer === 0 && !this.touchInput.boost) {
+      return;
+    }
+    this.activeTouchPointers.clear();
+    this.syncTouchInputState();
   }
 
   public setMuteState(muted: boolean): void {
@@ -186,6 +386,11 @@ export class HUD {
     this.soundOnIcon.classList.toggle('hidden', muted);
     this.soundOffIcon.classList.toggle('hidden', !muted);
     this.pauseMuteBtn.textContent = muted ? 'AUDIO: MUTED' : 'AUDIO: ON';
+  }
+
+  public setContextLost(lost: boolean): void {
+    this.contextLostBanner.hidden = !lost;
+    this.contextLostBanner.classList.toggle('hidden', !lost);
   }
 
   public showBanner(text: string): void {
@@ -232,11 +437,15 @@ export class HUD {
     this.hudEl.classList.toggle('hidden', isMenu);
     this.pauseOverlay.classList.toggle('hidden', !isPaused);
     this.finishOverlay.classList.toggle('hidden', !isFinished);
+    this.boundaryWarning.classList.toggle('hidden', isMenu || !race.showBoundaryWarning);
 
     // Pause/Play icon toggle
     this.pauseIconEl.classList.toggle('hidden', isPaused);
     this.playIconEl.classList.toggle('hidden', !isPaused);
     this.pauseBtn.setAttribute('aria-label', isPaused ? 'Resume Race' : 'Pause Race');
+    this.mobilePauseIconEl.classList.toggle('hidden', isPaused);
+    this.mobilePlayIconEl.classList.toggle('hidden', !isPaused);
+    this.mobilePauseBtn.setAttribute('aria-label', isPaused ? 'Resume Race' : 'Pause Race');
 
     // Countdown banner
     const showCountdown = race.phase === 'countdown' && race.countdownValue !== '';
@@ -254,14 +463,31 @@ export class HUD {
 
     if (isMenu) return;
 
-    // Top-left Telemetry Card
-    this.posEl.textContent = ordinalLower(race.positionRank);
+    // Top-left Telemetry Card + Mobile Top Bar sync
+    const posText = ordinalLower(race.positionRank);
+    const formattedTime = formatTime(race.raceTime);
+    const roundedDist = `${Math.round(race.nextGateDistance)}m`;
+    this.posEl.textContent = posText;
     this.totalRacersEl.textContent = `/ ${race.totalRacers}`;
     this.lapEl.innerHTML = `${race.lap}<span class="lap-total"> / ${race.totalLaps}</span>`;
     this.gatesEl.textContent = `${race.checkpoint} / ${race.totalCheckpoints}`;
-    this.nextGateDistEl.textContent = `${Math.round(race.nextGateDistance)}m`;
-    this.timeEl.textContent = formatTime(race.raceTime);
+    this.nextGateDistEl.textContent = roundedDist;
+    const nextGate = checkpoints[nextCheckpointIndex];
+    if (this.nextGateBearingEl && nextGate) {
+      const bearing = relativeBearingLabel(telemetry.position, telemetry.heading, nextGate.center);
+      if (bearing !== this.lastBearing) {
+        this.lastBearing = bearing;
+        this.nextGateBearingEl.textContent = bearing;
+      }
+    }
+    this.timeEl.textContent = formattedTime;
     this.bestLapEl.textContent = race.bestLapTime !== null ? formatTime(race.bestLapTime) : '--:--.--';
+
+    this.mobilePosEl.textContent = posText;
+    this.mobileLapEl.textContent = `L${race.lap}/${race.totalLaps}`;
+    this.mobileTimeEl.textContent = formattedTime;
+    this.mobileGatesEl.textContent = `G ${race.checkpoint}/${race.totalCheckpoints}`;
+    this.mobileNextGateEl.textContent = roundedDist;
 
     // Split delta pill
     this.splitDeltaEl.textContent = formatSplitDelta(race.splitDelta);
@@ -270,8 +496,10 @@ export class HUD {
     this.splitDeltaEl.classList.toggle('split-behind', deltaVal > 0.005 && deltaVal < 2.0);
     this.splitDeltaEl.classList.toggle('split-behind-heavy', deltaVal >= 2.0);
 
-    // Bottom-right Speedometer Cluster
-    this.speedEl.textContent = String(Math.round(telemetry.speedKnots));
+    // Bottom-right Speedometer Cluster + Mobile Top Bar speed/boost sync
+    const speedRounded = String(Math.round(telemetry.speedKnots));
+    this.speedEl.textContent = speedRounded;
+    this.mobileSpeedEl.textContent = speedRounded;
 
     const speedRatio = Math.min(Math.max(telemetry.speedKnots / 98, 0), 1);
     const throttleBoost = Math.max(0, telemetry.throttle) * 0.06;
@@ -285,6 +513,8 @@ export class HUD {
     // 10-segment Boost Bar (segments 1-7 electric cyan, segments 8-10 warm amber)
     const boostPct = Math.round(telemetry.boostEnergy * 100);
     this.boostPctEl.textContent = `${boostPct}%`;
+    this.mobileBoostPctEl.textContent = `${boostPct}%`;
+    this.mobileBoostFillEl.style.width = `${boostPct}%`;
     for (let i = 0; i < this.boostSegments.length; i++) {
       const seg = this.boostSegments[i];
       const segFill = Math.max(0, Math.min(1, (telemetry.boostEnergy - i * 0.1) / 0.1));
@@ -322,30 +552,25 @@ export class HUD {
       this.finishTopSpeedEl.textContent = `${Math.round(race.topSpeedKnots)} KTS`;
     }
 
-    this.drawMinimap(courseOutline, checkpoints, nextCheckpointIndex, racers);
+    this.drawMinimap(
+      courseOutline,
+      checkpoints,
+      nextCheckpointIndex,
+      racers,
+      race.elapsedTime,
+      race.showBoundaryWarning
+    );
   }
 
-  private ensureMinimapBounds(courseOutline: THREE.Vector3[]): MinimapBounds {
+  private ensureMinimapBounds(): MinimapBounds {
     if (this.minimapBounds) return this.minimapBounds;
 
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-
-    for (const pt of courseOutline) {
-      if (pt.x < minX) minX = pt.x;
-      if (pt.x > maxX) maxX = pt.x;
-      if (pt.z < minZ) minZ = pt.z;
-      if (pt.z > maxZ) maxZ = pt.z;
-    }
-
-    const span = Math.max(maxX - minX, maxZ - minZ, 1);
-    const pad = 16;
+    const span = ARENA_BOUNDARY_RADIUS * 2;
+    const pad = 8;
     const scale = (MINIMAP_LOGICAL_SIZE - pad * 2) / span;
     this.minimapBounds = {
-      cx: (minX + maxX) * 0.5,
-      cz: (minZ + maxZ) * 0.5,
+      cx: 0,
+      cz: 0,
       scale,
     };
     return this.minimapBounds;
@@ -355,17 +580,31 @@ export class HUD {
     courseOutline: THREE.Vector3[],
     checkpoints: CheckpointGate[],
     nextCheckpointIndex: number,
-    racers: MinimapRacer[]
+    racers: MinimapRacer[],
+    elapsedTime: number,
+    showBoundaryWarning: boolean
   ): void {
     const ctx = this.minimapCtx;
     const size = MINIMAP_LOGICAL_SIZE;
     const half = size * 0.5;
-    const bounds = this.ensureMinimapBounds(courseOutline);
+    const bounds = this.ensureMinimapBounds();
 
     const mapX = (wx: number) => half + (wx - bounds.cx) * bounds.scale;
     const mapY = (wz: number) => half + (wz - bounds.cz) * bounds.scale;
 
     ctx.clearRect(0, 0, size, size);
+
+    // 0. Faint dashed 450 m outer arena boundary ring
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(mapX(0), mapY(0), ARENA_BOUNDARY_RADIUS * bounds.scale, 0, Math.PI * 2);
+    ctx.strokeStyle = showBoundaryWarning
+      ? 'rgba(255, 184, 0, 0.52)'
+      : 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = showBoundaryWarning ? 1.5 : 1.1;
+    ctx.setLineDash([4, 4]);
+    ctx.stroke();
+    ctx.restore();
 
     // 1. Track loop: wide translucent stroke + dashed centerline
     if (courseOutline.length > 1) {
@@ -380,21 +619,22 @@ export class HUD {
       ctx.closePath();
 
       // Wide track stroke
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-      ctx.lineWidth = 6.5;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 5.5;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.stroke();
 
       // Dashed centerline
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.lineWidth = 1.75;
-      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
       ctx.stroke();
       ctx.restore();
     }
 
-    // 2. Subtle checkpoint markers + Start/Finish bar
+    // 2. All checkpoint markers + Start/Finish bar + pulsing amber active checkpoint
+    const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 5.2);
     for (let i = 0; i < checkpoints.length; i++) {
       const gate = checkpoints[i];
       const gx = mapX(gate.center.x);
@@ -408,20 +648,27 @@ export class HUD {
         ctx.rotate(angle);
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.roundRect(-1.75, -5, 3.5, 10, 1);
+        ctx.roundRect(-1.4, -4.2, 2.8, 8.4, 1);
         ctx.fill();
         ctx.restore();
-      } else if (i === nextCheckpointIndex) {
-        // Subtle active next-gate highlight
+      }
+
+      if (i === nextCheckpointIndex) {
+        // Pulsing amber halo + bright core for active target gate
         ctx.beginPath();
-        ctx.arc(gx, gy, 3.2, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 184, 0, 0.85)';
+        ctx.arc(gx, gy, 4.4 + pulse * 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 184, 0, ${(0.22 + pulse * 0.22).toFixed(2)})`;
         ctx.fill();
-      } else if (i % 3 === 0) {
-        // Cardinal subtle checkpoint dots matching Stitch aesthetic
+
         ctx.beginPath();
-        ctx.arc(gx, gy, 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+        ctx.arc(gx, gy, 3.0, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFB800';
+        ctx.fill();
+      } else if (i !== 0) {
+        // Small muted dots for all inactive checkpoints
+        ctx.beginPath();
+        ctx.arc(gx, gy, 1.8, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
         ctx.fill();
       }
     }
@@ -432,31 +679,42 @@ export class HUD {
       const rx = mapX(r.x);
       const ry = mapY(r.z);
       ctx.beginPath();
-      ctx.arc(rx, ry, 3.4, 0, Math.PI * 2);
+      ctx.arc(rx, ry, 2.8, 0, Math.PI * 2);
       ctx.fillStyle = '#94A3B8';
       ctx.fill();
     }
 
-    // 4. Player dot (glowing electric cyan with white stroke & translucent halo)
+    // 4. Player directional heading arrow (electric cyan with white outline & glow halo)
     const player = racers.find((r) => r.isPlayer);
     if (player) {
       const px = mapX(player.x);
       const py = mapY(player.z);
 
+      ctx.save();
+      ctx.translate(px, py);
+
       // Outer translucent cyan halo
       ctx.beginPath();
-      ctx.arc(px, py, 7, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0, 229, 255, 0.25)';
+      ctx.arc(0, 0, 6.8, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 229, 255, 0.24)';
       ctx.fill();
 
-      // Core cyan marker with crisp white stroke
+      // Rotate so local -Y aligns with forward (-sin(heading), -cos(heading))
+      ctx.rotate(-player.heading);
       ctx.beginPath();
-      ctx.arc(px, py, 4, 0, Math.PI * 2);
+      ctx.moveTo(0, -5.8);
+      ctx.lineTo(3.9, 4.2);
+      ctx.lineTo(0, 2.1);
+      ctx.lineTo(-3.9, 4.2);
+      ctx.closePath();
       ctx.fillStyle = '#00E5FF';
       ctx.fill();
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.25;
+      ctx.lineJoin = 'round';
       ctx.stroke();
+
+      ctx.restore();
     }
   }
 }

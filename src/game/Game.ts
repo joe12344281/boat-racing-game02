@@ -1,11 +1,20 @@
 import * as THREE from 'three';
+import { Announcer } from './Announcer';
 import { SoundEngine } from './Audio';
 import { RaceCourse } from './Course';
 import { WaterEffects } from './Effects';
 import { Environment } from './Environment';
-import { HUD } from './HUD';
+import { formatTime, HUD, ordinalLower } from './HUD';
 import { Speedboat } from './Speedboat';
-import { BoatInput, CameraMode, Difficulty, GamePhase, RaceSnapshot } from './types';
+import {
+  BOUNDARY_WARNING_ENTER_RADIUS,
+  BOUNDARY_WARNING_EXIT_RADIUS,
+  BoatInput,
+  CameraMode,
+  Difficulty,
+  GamePhase,
+  RaceSnapshot,
+} from './types';
 import { OceanWater } from './Water';
 
 export class Game {
@@ -20,6 +29,7 @@ export class Game {
   private readonly course: RaceCourse;
   private readonly audio: SoundEngine;
   private readonly hud: HUD;
+  private readonly announcer: Announcer;
   private readonly courseOutline: THREE.Vector3[];
 
   private phase: GamePhase = 'menu';
@@ -29,6 +39,8 @@ export class Game {
 
   private elapsedTime = 0;
   private lastFrameMs = 0;
+  private rafId: number | null = null;
+  private isContextLost = false;
   private countdownTimer = 0;
   private lastCountdownStep = -1;
   private raceTime = 0;
@@ -45,6 +57,7 @@ export class Game {
   private airborneTimer = 0;
   private wasAirborne = false;
   private waveJumpCooldown = 0;
+  private isBoundaryWarningActive = false;
 
   private readonly camCurrentPos = new THREE.Vector3();
   private readonly camCurrentLook = new THREE.Vector3();
@@ -62,6 +75,10 @@ export class Game {
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.domElement.setAttribute('role', 'application');
+    this.renderer.domElement.setAttribute('aria-label', 'HydroVeloce 3D speedboat racing canvas');
+    this.renderer.domElement.textContent =
+      'Interactive 3D speedboat racing course. Use W/S or Up/Down to throttle, A/D or Left/Right to steer, Shift or Space for nitro boost, R to reset, C to switch camera, M to mute, and Escape or P to pause.';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -88,6 +105,7 @@ export class Game {
     this.course = new RaceCourse(this.scene);
     this.courseOutline = this.course.getCourseOutlinePoints();
     this.audio = new SoundEngine();
+    this.announcer = new Announcer();
 
     this.hud = new HUD({
       onStart: () => this.startCountdown(),
@@ -104,7 +122,7 @@ export class Game {
     this.lastFrameMs = performance.now();
     (window as Window & { __HYDRO_VELOCE_STATS__?: () => ReturnType<Game['getRenderStats']> }).__HYDRO_VELOCE_STATS__ =
       () => this.getRenderStats();
-    requestAnimationFrame(this.loop);
+    this.startLoop();
   }
 
   public getRenderStats(): {
@@ -141,6 +159,7 @@ export class Game {
     this.airborneTimer = 0;
     this.wasAirborne = false;
     this.waveJumpCooldown = 0;
+    this.isBoundaryWarningActive = false;
 
     // Snap camera immediately behind boat so there's no sweeping jump
     const fwd = this.boat.getForwardVector(this.tempVecA);
@@ -153,7 +172,10 @@ export class Game {
 
   public startCountdown(): void {
     this.audio.unlock();
+    this.keys.clear();
+    this.hud.clearTouchInput();
     this.resetBoatToStart();
+    this.announcer.resetThrottle();
     this.phase = 'countdown';
     this.countdownTimer = 3.0;
     this.lastCountdownStep = 4;
@@ -163,32 +185,56 @@ export class Game {
     if (this.phase === 'racing' || this.phase === 'countdown') {
       this.pausedFromPhase = this.phase;
       this.phase = 'paused';
-      this.keys.clear();
+      this.clearKeys();
       this.audio.updateEngine(0, 0, false, false);
+      this.announcer.announceStatus('Race paused', { bypassThrottle: true });
     } else if (this.phase === 'paused') {
       this.phase = this.pausedFromPhase;
+      this.announcer.announceStatus('Race resumed', { bypassThrottle: true });
     }
   }
+
+  private clearKeys(): void {
+    this.keys.clear();
+    this.hud.clearTouchInput();
+  }
+
+  private startLoop(): void {
+    if (this.rafId === null && !this.isContextLost) {
+      this.rafId = requestAnimationFrame(this.loop);
+    }
+  }
+
+  private stopLoop(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  private handleResize = (): void => {
+    const parent = this.renderer.domElement.parentElement;
+    if (!parent) return;
+    const w = parent.clientWidth;
+    const h = Math.max(parent.clientHeight, 1);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
 
   private cycleCamera(): void {
     const order: CameraMode[] = ['chase', 'close', 'overhead'];
     const idx = order.indexOf(this.cameraMode);
     this.cameraMode = order[(idx + 1) % order.length];
     this.hud.showBanner(`CAMERA: ${this.cameraMode.toUpperCase()}`);
+    this.announcer.announceStatus(`Camera: ${this.cameraMode}`);
   }
 
   private bindEvents(): void {
-    window.addEventListener('resize', () => {
-      const parent = this.renderer.domElement.parentElement;
-      if (!parent) return;
-      const w = parent.clientWidth;
-      const h = Math.max(parent.clientHeight, 1);
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(w, h);
-    });
+    window.addEventListener('resize', this.handleResize);
 
     window.addEventListener('keydown', (e) => {
+      if (this.isContextLost) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
@@ -214,21 +260,49 @@ export class Game {
     });
 
     window.addEventListener('blur', () => {
-      this.keys.clear();
+      this.clearKeys();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.clearKeys();
+      }
+    });
+
+    this.renderer.domElement.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      this.isContextLost = true;
+      this.stopLoop();
+      this.clearKeys();
+      this.audio.updateEngine(0, 0, false, false);
+      this.hud.setContextLost(true);
+    });
+
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.isContextLost = false;
+      this.hud.setContextLost(false);
+      this.handleResize();
+      this.lastFrameMs = performance.now();
+      this.startLoop();
     });
   }
 
   private readInput(): BoatInput {
+    const touch = this.hud.getTouchInput();
+
     let throttle = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) throttle += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 1;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp') || touch.throttle > 0) throttle += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown') || touch.throttle < 0) throttle -= 1;
 
     let steer = 0;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) steer -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft') || touch.steer < 0) steer -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight') || touch.steer > 0) steer += 1;
 
     const boost =
-      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('Space');
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.keys.has('Space') ||
+      touch.boost;
 
     return { throttle, steer, boost };
   }
@@ -296,7 +370,9 @@ export class Game {
   }
 
   private loop = (nowMs: number): void => {
-    requestAnimationFrame(this.loop);
+    this.rafId = null;
+    if (this.isContextLost) return;
+    this.rafId = requestAnimationFrame(this.loop);
 
     const rawDt = (nowMs - this.lastFrameMs) / 1000;
     this.lastFrameMs = nowMs;
@@ -331,6 +407,8 @@ export class Game {
         topSpeedKnots: this.boat.topSpeedKnots,
         countdownValue: '',
         cameraMode: this.cameraMode,
+        showBoundaryWarning: false,
+        elapsedTime: this.elapsedTime,
       };
       const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);
       this.hud.update(
@@ -356,12 +434,14 @@ export class Game {
         if (step !== this.lastCountdownStep) {
           this.lastCountdownStep = step;
           this.audio.playBeep(false);
+          this.announcer.announceAssertive(String(step));
         }
       } else if (this.countdownTimer > -0.45) {
         countdownValue = 'GO!';
         if (this.lastCountdownStep !== 0) {
           this.lastCountdownStep = 0;
           this.audio.playBeep(true);
+          this.announcer.announceAssertive('GO!');
           this.phase = 'racing';
           this.lapStartTime = 0;
           this.hud.showBanner('GO! FULL THROTTLE!');
@@ -402,6 +482,13 @@ export class Game {
 
     // Skill-based nitro rewards: tight high-speed turns & wave jumps
     if (this.phase === 'racing') {
+      const radialDist = Math.hypot(telemetry.position.x, telemetry.position.z);
+      if (!this.isBoundaryWarningActive && radialDist > BOUNDARY_WARNING_ENTER_RADIUS) {
+        this.isBoundaryWarningActive = true;
+      } else if (this.isBoundaryWarningActive && radialDist < BOUNDARY_WARNING_EXIT_RADIUS) {
+        this.isBoundaryWarningActive = false;
+      }
+
       this.carveCooldown = Math.max(0, this.carveCooldown - dt);
       this.waveJumpCooldown = Math.max(0, this.waveJumpCooldown - dt);
 
@@ -453,7 +540,13 @@ export class Game {
           this.referenceLapSplits = [...this.currentLapSplits, lapDur];
         }
         this.phase = 'finished';
+        this.hud.clearTouchInput();
         this.audio.playFinish();
+        const finishRank = this.course.getPlayerRank(telemetry.position);
+        this.announcer.announceStatus(
+          `Race finished! ${ordinalLower(finishRank)} place. Total time ${formatTime(this.raceTime)}`,
+          { bypassThrottle: true }
+        );
       } else if (progress.lapCompleted) {
         const lapDur = lapElapsed;
         this.lapStartTime = this.raceTime;
@@ -470,6 +563,10 @@ export class Game {
         this.currentLapSplits = [];
         this.audio.playCheckpoint();
         this.hud.showBanner(`LAP ${this.course.currentLap} / ${this.course.totalLaps}`);
+        this.announcer.announceStatus(
+          `Lap ${this.course.currentLap} of ${this.course.totalLaps}. Lap time ${formatTime(lapDur)}`,
+          { bypassThrottle: true }
+        );
       } else {
         const gateSlot = this.course.passedCountThisLap - 1;
         this.currentLapSplits[gateSlot] = lapElapsed;
@@ -478,6 +575,9 @@ export class Game {
         }
         this.audio.playCheckpoint();
         this.hud.showBanner(`GATE ${this.course.passedCountThisLap} / ${this.course.checkpoints.length}`);
+        this.announcer.announceStatus(
+          `Gate ${this.course.passedCountThisLap} of ${this.course.checkpoints.length}`
+        );
       }
     }
 
@@ -509,6 +609,8 @@ export class Game {
       topSpeedKnots: this.boat.topSpeedKnots,
       countdownValue,
       cameraMode: this.cameraMode,
+      showBoundaryWarning: this.phase === 'racing' && this.isBoundaryWarningActive,
+      elapsedTime: this.elapsedTime,
     };
 
     const racers = this.course.getMinimapRacers(telemetry.position, telemetry.heading);

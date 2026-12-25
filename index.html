@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>HydroVeloce — 3D Speedboat Racing</title>
     <link
       rel="icon"
@@ -17,15 +17,72 @@
     />
   </head>
   <body>
-    <div id="app">
+    <main id="app">
+      <h1 class="sr-only">HydroVeloce — 3D Speedboat Racing</h1>
       <div id="canvas-container"></div>
 
       <!-- Apex Wake 4-Corner Racing HUD (hidden in menu) -->
       <div id="hud" class="hud hidden">
+        <!-- Compact Responsive Top Bar (mobile / tablet / short landscape) -->
+        <div id="mobile-top-bar" class="hud-card mobile-top-bar" aria-label="Race telemetry">
+          <div class="mobile-stat mobile-stat-speed" id="mobile-stat-speed">
+            <span class="mobile-speed-val mono" id="hud-mobile-speed">0</span>
+            <span class="mobile-speed-unit mono">KTS</span>
+          </div>
+
+          <div class="mobile-stat mobile-stat-lap" id="mobile-stat-lap">
+            <div class="mobile-stat-top mono">
+              <span class="mobile-pos" id="hud-mobile-pos">1st</span>
+              <span class="mobile-sep">·</span>
+              <span class="mobile-lap" id="hud-mobile-lap">L1/3</span>
+            </div>
+            <span class="mobile-time mono" id="hud-mobile-time">00:00.00</span>
+          </div>
+
+          <div class="mobile-stat mobile-stat-gates" id="mobile-stat-gates">
+            <span class="mobile-stat-label mono" id="hud-mobile-gates">G 0/12</span>
+            <span class="mobile-gate-dist mono" id="hud-mobile-next-gate">110m</span>
+          </div>
+
+          <div class="mobile-top-actions">
+            <button
+              id="btn-mobile-restart"
+              class="mobile-action-btn"
+              type="button"
+              aria-label="Restart Race"
+              title="Restart Race (R)"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+                <path d="M3 3v5h5"></path>
+              </svg>
+            </button>
+            <button
+              id="btn-mobile-pause"
+              class="mobile-action-btn"
+              type="button"
+              aria-label="Pause Race"
+              title="Pause / Resume"
+            >
+              <svg id="icon-mobile-pause" class="mobile-action-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+                <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+              </svg>
+              <svg id="icon-mobile-play" class="mobile-action-icon hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="7,5 19,12 7,19"></polygon>
+              </svg>
+            </button>
+          </div>
+
+          <div class="mobile-boost-track" aria-hidden="true">
+            <div id="hud-mobile-boost-fill" class="mobile-boost-fill"></div>
+          </div>
+        </div>
+
         <!-- Top Row: Telemetry Card (left) + Minimap Card (right) -->
         <div class="hud-top">
           <!-- Top-Left: Telemetry Card -->
-          <div class="hud-card telemetry-card">
+          <section class="hud-card telemetry-card" aria-label="Race telemetry">
             <div class="telemetry-header">
               <div class="telemetry-group">
                 <span class="mono-label label-cyan">POS</span>
@@ -53,6 +110,7 @@
               <div class="telemetry-meta-item">
                 <span class="best-label">NEXT</span>
                 <span class="next-gate-value" id="hud-next-gate-dist">110m</span>
+                <span class="sr-only" id="hud-next-gate-bearing">ahead</span>
               </div>
             </div>
 
@@ -60,41 +118,70 @@
               <span class="best-label">BEST</span>
               <span class="best-value" id="hud-best-lap">--:--.--</span>
             </div>
-          </div>
+          </section>
 
           <!-- Top-Right: Minimap & Pause Card -->
           <div class="hud-card minimap-card">
             <div class="minimap-header">
               <span class="mono-label label-muted">COURSE</span>
-              <button
-                id="btn-pause"
-                class="pause-btn"
-                type="button"
-                aria-label="Pause Race"
-                title="Pause / Resume (Esc or P)"
-              >
-                <svg
-                  id="icon-pause"
-                  class="pause-icon"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  aria-hidden="true"
+              <div class="minimap-actions">
+                <button
+                  id="btn-restart"
+                  class="pause-btn"
+                  type="button"
+                  aria-label="Restart Race"
+                  title="Restart Race (R)"
                 >
-                  <rect x="6" y="5" width="4" height="14" rx="1"></rect>
-                  <rect x="14" y="5" width="4" height="14" rx="1"></rect>
-                </svg>
-                <svg
-                  id="icon-play"
-                  class="pause-icon hidden"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  aria-hidden="true"
+                  <svg
+                    class="pause-icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+                    <path d="M3 3v5h5"></path>
+                  </svg>
+                </button>
+                <button
+                  id="btn-pause"
+                  class="pause-btn"
+                  type="button"
+                  aria-label="Pause Race"
+                  title="Pause / Resume (Esc or P)"
                 >
-                  <polygon points="7,5 19,12 7,19"></polygon>
-                </svg>
-              </button>
+                  <svg
+                    id="icon-pause"
+                    class="pause-icon"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+                    <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+                  </svg>
+                  <svg
+                    id="icon-play"
+                    class="pause-icon hidden"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <polygon points="7,5 19,12 7,19"></polygon>
+                  </svg>
+                </button>
+              </div>
             </div>
-            <canvas id="minimap-canvas" width="124" height="124"></canvas>
+            <canvas
+              id="minimap-canvas"
+              width="124"
+              height="124"
+              role="img"
+              aria-label="Race course minimap"
+            ></canvas>
           </div>
         </div>
 
@@ -104,31 +191,36 @@
         <!-- Skill-based Nitro Reward Toast -->
         <div id="nitro-toast" class="nitro-toast hidden">CLEAN GATE +15% NITRO</div>
 
+        <!-- Soft Out-of-Bounds Warning Banner -->
+        <div id="boundary-warning" class="boundary-warning hidden" role="status" aria-live="polite">
+          Approaching course boundary — turn back
+        </div>
+
         <!-- Bottom Row: Controls Bar (left) + Speedometer Cluster (right) -->
         <div class="hud-bottom">
           <!-- Bottom-Left: Controls Bar + Compact Utility Toggles -->
           <div class="bottom-left-cluster">
-            <div class="hud-card controls-bar">
+            <footer class="hud-card controls-bar" aria-label="Race controls">
               <div class="control-pill">
                 <kbd class="kbd-cyan">W/S</kbd>
                 <span>Throttle</span>
               </div>
-              <div class="pill-divider"></div>
+              <div class="pill-divider" aria-hidden="true"></div>
               <div class="control-pill">
                 <kbd class="kbd-cyan">A/D</kbd>
                 <span>Steer</span>
               </div>
-              <div class="pill-divider"></div>
+              <div class="pill-divider" aria-hidden="true"></div>
               <div class="control-pill">
                 <kbd class="kbd-amber">Shift</kbd>
                 <span>Boost</span>
               </div>
-              <div class="pill-divider"></div>
+              <div class="pill-divider" aria-hidden="true"></div>
               <div class="control-pill">
                 <kbd class="kbd-slate">R</kbd>
                 <span>Reset</span>
               </div>
-            </div>
+            </footer>
 
             <div class="hud-card utility-bar">
               <button
@@ -144,7 +236,7 @@
                 </svg>
                 <span class="utility-key mono">C</span>
               </button>
-              <div class="pill-divider"></div>
+              <div class="pill-divider" aria-hidden="true"></div>
               <button
                 id="btn-mute"
                 class="utility-btn"
@@ -203,7 +295,7 @@
                 <span class="mono-label label-muted">BOOST</span>
                 <span id="hud-boost-pct" class="boost-pct">100%</span>
               </div>
-              <div id="hud-boost-segments" class="boost-segments" aria-label="Boost charge">
+              <div id="hud-boost-segments" class="boost-segments" aria-hidden="true">
                 <div class="boost-seg"></div>
                 <div class="boost-seg"></div>
                 <div class="boost-seg"></div>
@@ -218,6 +310,108 @@
             </div>
           </div>
         </div>
+
+        <!-- Bottom Thumb-Zone Touch Controls (shown on touch / coarse-pointer devices) -->
+        <div id="touch-controls" class="touch-controls" aria-label="Touch driving controls">
+          <div class="touch-zone touch-zone-left">
+            <button
+              id="btn-touch-left"
+              class="touch-btn touch-btn-steer"
+              type="button"
+              data-touch-control="left"
+              aria-label="Steer Left"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+              <span class="touch-btn-label mono">LEFT</span>
+            </button>
+            <button
+              id="btn-touch-right"
+              class="touch-btn touch-btn-steer"
+              type="button"
+              data-touch-control="right"
+              aria-label="Steer Right"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+              <span class="touch-btn-label mono">RIGHT</span>
+            </button>
+          </div>
+
+          <div class="touch-zone touch-zone-right">
+            <button
+              id="btn-touch-boost"
+              class="touch-btn touch-btn-boost"
+              type="button"
+              data-touch-control="boost"
+              aria-label="Nitro Boost"
+            >
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+              </svg>
+              <span class="touch-btn-label mono">NITRO <span id="hud-mobile-boost-pct">100%</span></span>
+            </button>
+            <div class="touch-pedals-row">
+              <button
+                id="btn-touch-brake"
+                class="touch-btn touch-btn-brake"
+                type="button"
+                data-touch-control="brake"
+                aria-label="Brake or Reverse"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+                <span class="touch-btn-label mono">BRAKE</span>
+              </button>
+              <button
+                id="btn-touch-throttle"
+                class="touch-btn touch-btn-throttle"
+                type="button"
+                data-touch-control="throttle"
+                aria-label="Throttle"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="18 15 12 9 6 15"></polyline>
+                </svg>
+                <span class="touch-btn-label mono">GAS</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- WebGL Unavailable Fallback Card -->
+      <div
+        id="webgl-fallback"
+        class="overlay webgl-fallback-overlay hidden"
+        role="alert"
+        aria-live="assertive"
+        hidden
+      >
+        <div class="modal-card webgl-fallback-card">
+          <div class="badge badge-danger mono">GRAPHICS UNAVAILABLE</div>
+          <h2 class="modal-heading">WebGL Unavailable</h2>
+          <p class="webgl-fallback-text">
+            HydroVeloce requires WebGL to render 3D graphics, but your browser could not create a
+            WebGL context. Enable hardware acceleration in your browser settings or try a modern
+            browser, then retry.
+          </p>
+          <button id="btn-webgl-retry" class="primary-btn" type="button">RETRY</button>
+        </div>
+      </div>
+
+      <!-- WebGL Context Lost Status Banner -->
+      <div
+        id="context-lost-banner"
+        class="context-lost-banner hidden"
+        role="status"
+        aria-live="polite"
+        hidden
+      >
+        Graphics context paused — waiting to restore…
       </div>
 
       <!-- Countdown Overlay -->
@@ -232,7 +426,7 @@
           <h2 class="modal-heading">PAUSED</h2>
           <div class="pause-meta mono">
             <span>LAP <strong id="pause-lap">1 / 3</strong></span>
-            <span class="meta-sep">•</span>
+            <span class="meta-sep" aria-hidden="true">•</span>
             <span>TIME <strong id="pause-time">00:00.00</strong></span>
           </div>
 
@@ -256,7 +450,7 @@
       <div id="menu-overlay" class="overlay">
         <div class="modal-card menu-card">
           <div class="badge mono">APEX WAKE // OFFSHORE GP</div>
-          <h1 class="game-title">HYDRO<span>VELOCE</span></h1>
+          <h2 class="game-title">HYDRO<span>VELOCE</span></h2>
           <p class="game-subtitle">
             High-speed 3D offshore speedboat racing with dynamic ocean waves, 4-point buoyancy physics, and nitro boost.
           </p>
@@ -338,7 +532,22 @@
           <button id="btn-play-again" class="primary-btn" type="button">RACE AGAIN</button>
         </div>
       </div>
-    </div>
+
+      <!-- Persistent Screen Reader Live Regions -->
+      <div
+        id="a11y-status-announcer"
+        class="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      ></div>
+      <div
+        id="a11y-assertive-announcer"
+        class="sr-only"
+        aria-live="assertive"
+        aria-atomic="true"
+      ></div>
+    </main>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
