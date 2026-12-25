@@ -266,6 +266,8 @@ export class Speedboat {
     boostEnergy: 1.0,
     isBoosting: false,
     isAirborne: false,
+    emptyBoostPressed: false,
+    collisionImpact: 0,
     turnRate: 0,
     heading: 0,
     position: this.position,
@@ -276,6 +278,8 @@ export class Speedboat {
   public boostEnergy = 1.0;
   public isBoosting = false;
   public isAirborne = false;
+  public emptyBoostPressed = false;
+  public collisionImpact = 0;
   public topSpeedKnots = 0;
 
   // Tuning constants (1 m/s ≈ 1.94384 knots)
@@ -311,6 +315,8 @@ export class Speedboat {
     this.boostEnergy = 1.0;
     this.isBoosting = false;
     this.isAirborne = false;
+    this.emptyBoostPressed = false;
+    this.collisionImpact = 0;
     this.topSpeedKnots = 0;
     this.syncToCollisionBody();
     this.syncTransform();
@@ -331,12 +337,16 @@ export class Speedboat {
     // Smooth throttle response
     this.throttle += (activeThrottle - this.throttle) * Math.min(1, dt * 6.5);
 
+    this.collisionImpact = 0;
+
     // Boost energy management (skill-based refill only — no passive regeneration)
     if (wantsBoost && this.boostEnergy > 0.005) {
       this.isBoosting = true;
+      this.emptyBoostPressed = false;
       this.boostEnergy = Math.max(0, this.boostEnergy - dt * 0.32);
     } else {
       this.isBoosting = false;
+      this.emptyBoostPressed = wantsBoost && this.boostEnergy <= 0.005;
     }
 
     // Forward & right basis vectors in XZ plane
@@ -515,10 +525,16 @@ export class Speedboat {
     t.boostEnergy = this.boostEnergy;
     t.isBoosting = this.isBoosting;
     t.isAirborne = this.isAirborne;
+    t.emptyBoostPressed = this.emptyBoostPressed;
+    t.collisionImpact = this.collisionImpact;
     t.turnRate = this.angularVelocity;
     t.heading = this.heading;
     t.position = this.position;
     return t;
+  }
+
+  public setCollisionImpact(intensity: number): void {
+    this.collisionImpact = Math.max(this.collisionImpact, THREE.MathUtils.clamp(intensity, 0, 1));
   }
 
   public addBoostEnergy(amount: number): void {

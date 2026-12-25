@@ -50,6 +50,7 @@ export class Game {
   private lastFrameMs = 0;
   private rafId: number | null = null;
   private isContextLost = false;
+  private isWindowFocused = true;
   private countdownTimer = 0;
   private lastCountdownStep = -1;
   private raceTime = 0;
@@ -169,6 +170,7 @@ export class Game {
   }
 
   public startCountdown(): void {
+    this.isWindowFocused = true;
     this.audio.unlock();
     this.keys.clear();
     this.hud.clearTouchInput();
@@ -177,6 +179,7 @@ export class Game {
     this.phase = 'countdown';
     this.countdownTimer = 3.0;
     this.lastCountdownStep = 4;
+    this.syncAudioLifecycle();
   }
 
   public togglePause(): void {
@@ -184,11 +187,25 @@ export class Game {
       this.pausedFromPhase = this.phase;
       this.phase = 'paused';
       this.clearKeys();
-      this.audio.updateEngine(0, 0, false, false);
+      this.audio.suspend();
       this.announcer.announceStatus('Race paused', { bypassThrottle: true });
     } else if (this.phase === 'paused') {
       this.phase = this.pausedFromPhase;
+      this.syncAudioLifecycle();
       this.announcer.announceStatus('Race resumed', { bypassThrottle: true });
+    }
+  }
+
+  private syncAudioLifecycle(): void {
+    const shouldSuspend =
+      this.phase === 'paused' ||
+      this.isContextLost ||
+      document.hidden ||
+      !this.isWindowFocused;
+    if (shouldSuspend) {
+      this.audio.suspend();
+    } else {
+      this.audio.resume();
     }
   }
 
@@ -258,12 +275,22 @@ export class Game {
     });
 
     window.addEventListener('blur', () => {
+      this.isWindowFocused = false;
       this.clearKeys();
+      this.audio.suspend();
+    });
+
+    window.addEventListener('focus', () => {
+      this.isWindowFocused = true;
+      this.syncAudioLifecycle();
     });
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         this.clearKeys();
+        this.audio.suspend();
+      } else {
+        this.syncAudioLifecycle();
       }
     });
 
@@ -272,7 +299,7 @@ export class Game {
       this.isContextLost = true;
       this.stopLoop();
       this.clearKeys();
-      this.audio.updateEngine(0, 0, false, false);
+      this.audio.suspend();
       this.hud.setContextLost(true);
     });
 
@@ -281,6 +308,7 @@ export class Game {
       this.hud.setContextLost(false);
       this.handleResize();
       this.lastFrameMs = performance.now();
+      this.syncAudioLifecycle();
       this.startLoop();
     });
   }
@@ -494,6 +522,7 @@ export class Game {
     // Emit bounded impact feedback (water splash, camera shake, SFX)
     if (maxPlayerImpactSpeed >= 2.0) {
       const intensity = THREE.MathUtils.clamp((maxPlayerImpactSpeed - 1.5) / 24, 0.15, 1.0);
+      this.boat.setCollisionImpact(intensity);
       if (isRacing) {
         this.impactShakeIntensity = Math.min(1.0, Math.max(this.impactShakeIntensity, intensity));
         this.audio.playImpact(intensity, maxPlayerKind);
@@ -546,6 +575,8 @@ export class Game {
         boostEnergy: this.boat.boostEnergy,
         isBoosting: false,
         isAirborne: false,
+        emptyBoostPressed: false,
+        collisionImpact: 0,
         turnRate: 0,
         heading: this.boat.heading,
         position: this.boat.position,
@@ -650,6 +681,10 @@ export class Game {
         this.isBoundaryWarningActive = false;
       }
 
+      if (telemetry.emptyBoostPressed) {
+        this.audio.playEmptyBoost();
+      }
+
       this.carveCooldown = Math.max(0, this.carveCooldown - dt);
       this.waveJumpCooldown = Math.max(0, this.waveJumpCooldown - dt);
 
@@ -658,6 +693,7 @@ export class Game {
         this.carveTimer += dt;
         if (this.carveTimer >= 0.7 && this.carveCooldown <= 0) {
           this.boat.addBoostEnergy(0.1);
+          this.audio.playCarveReward();
           this.hud.showNitroToast('CARVE DRIFT +10% NITRO');
           this.carveTimer = 0;
           this.carveCooldown = 3.5;
@@ -670,10 +706,14 @@ export class Game {
       if (telemetry.isAirborne && telemetry.speedMs >= 16) {
         this.airborneTimer += dt;
       } else if (this.wasAirborne && !telemetry.isAirborne) {
-        if (this.airborneTimer >= 0.2 && this.waveJumpCooldown <= 0) {
+        const earnedWaveJump = this.airborneTimer >= 0.2 && this.waveJumpCooldown <= 0;
+        if (earnedWaveJump) {
           this.boat.addBoostEnergy(0.12);
           this.hud.showNitroToast('WAVE JUMP +12% NITRO');
           this.waveJumpCooldown = 2.5;
+        }
+        if (this.airborneTimer >= 0.08 || earnedWaveJump) {
+          this.audio.playSplashdown(this.airborneTimer, earnedWaveJump);
         }
         this.airborneTimer = 0;
       } else if (!telemetry.isAirborne) {
@@ -688,6 +728,7 @@ export class Game {
       // 3. Clean gate pass nitro reward
       if (progress.cleanGatePass && !progress.raceFinished) {
         this.boat.addBoostEnergy(0.15);
+        this.audio.playCleanGateBonus();
         this.hud.showNitroToast('CLEAN GATE +15% NITRO');
       }
 
@@ -722,7 +763,11 @@ export class Game {
           this.referenceLapSplits = completedSplits;
         }
         this.currentLapSplits = [];
-        this.audio.playCheckpoint();
+        if (this.course.currentLap === this.course.totalLaps) {
+          this.audio.playFinalLap();
+        } else {
+          this.audio.playLapComplete();
+        }
         this.hud.showBanner(`LAP ${this.course.currentLap} / ${this.course.totalLaps}`);
         this.announcer.announceStatus(
           `Lap ${this.course.currentLap} of ${this.course.totalLaps}. Lap time ${formatTime(lapDur)}`,
@@ -747,7 +792,8 @@ export class Game {
       Math.min(telemetry.speedMs / 46, 1.3),
       telemetry.throttle,
       telemetry.isBoosting,
-      this.phase === 'racing'
+      this.phase === 'racing',
+      telemetry.isAirborne
     );
 
     // Update camera & render

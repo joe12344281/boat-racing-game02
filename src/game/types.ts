@@ -23,6 +23,8 @@ export interface BoatTelemetry {
   boostEnergy: number; // 0 to 1
   isBoosting: boolean;
   isAirborne: boolean;
+  emptyBoostPressed: boolean;
+  collisionImpact: number;
   turnRate: number;
   heading: number;
   position: THREE.Vector3;
