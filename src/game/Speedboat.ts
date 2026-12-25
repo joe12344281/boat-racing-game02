@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { ARENA_BOUNDARY_RADIUS, BoatInput, BoatTelemetry, IslandCollider } from './types';
+import { BOAT_HALF_LENGTH, BOAT_MASS, BOAT_RADIUS } from './Collision';
+import { ARENA_BOUNDARY_RADIUS, BoatInput, BoatTelemetry, CollisionBody } from './types';
 import { OceanWater } from './Water';
 
 export interface SpeedboatVisuals {
@@ -238,6 +239,38 @@ export class Speedboat {
   public pitch = 0;
   public roll = 0;
 
+  // Decaying collision rotational kick offsets
+  public impactYawRate = 0;
+  public impactRoll = 0;
+  public impactPitch = 0;
+
+  // Pre-allocated collision body & telemetry to avoid per-frame allocations
+  public readonly collisionBody: CollisionBody = {
+    x: 0,
+    z: 0,
+    vx: 0,
+    vz: 0,
+    heading: 0,
+    halfLength: BOAT_HALF_LENGTH,
+    radius: BOAT_RADIUS,
+    mass: BOAT_MASS,
+    impactYawRate: 0,
+    impactRoll: 0,
+    impactPitch: 0,
+  };
+
+  private readonly telemetry: BoatTelemetry = {
+    speedMs: 0,
+    speedKnots: 0,
+    throttle: 0,
+    boostEnergy: 1.0,
+    isBoosting: false,
+    isAirborne: false,
+    turnRate: 0,
+    heading: 0,
+    position: this.position,
+  };
+
   // Engine / boost state
   public throttle = 0;
   public boostEnergy = 1.0;
@@ -267,6 +300,7 @@ export class Speedboat {
     this.respawn(pos, heading);
     this.boostEnergy = 1.0;
     this.topSpeedKnots = 0;
+    this.refreshTelemetry();
   }
 
   public respawn(pos: THREE.Vector3, heading: number): void {
@@ -277,10 +311,15 @@ export class Speedboat {
     this.verticalVelocity = 0;
     this.pitch = 0;
     this.roll = 0;
+    this.impactYawRate = 0;
+    this.impactRoll = 0;
+    this.impactPitch = 0;
     this.throttle = 0;
     this.isBoosting = false;
     this.isAirborne = false;
+    this.syncToCollisionBody();
     this.syncTransform();
+    this.refreshTelemetry();
   }
 
   public update(
@@ -288,7 +327,6 @@ export class Speedboat {
     time: number,
     input: BoatInput,
     water: OceanWater,
-    colliders: IslandCollider[],
     controlsEnabled: boolean
   ): BoatTelemetry {
     const activeThrottle = controlsEnabled ? input.throttle : 0;
@@ -319,7 +357,16 @@ export class Speedboat {
     const reverseFlip = forwardSpeed < -1.2 ? -1 : 1;
     const targetAngVel = -activeSteer * this.turnStrength * speedFactor * reverseFlip;
     this.angularVelocity += (targetAngVel - this.angularVelocity) * Math.min(1, dt * 7.5);
-    this.heading += this.angularVelocity * dt;
+
+    // Smoothly decay rotational collision kicks so steering & buoyancy feel natural
+    this.impactYawRate *= Math.exp(-6.5 * dt);
+    this.impactRoll *= Math.exp(-5.5 * dt);
+    this.impactPitch *= Math.exp(-6.0 * dt);
+    if (Math.abs(this.impactYawRate) < 1e-4) this.impactYawRate = 0;
+    if (Math.abs(this.impactRoll) < 1e-4) this.impactRoll = 0;
+    if (Math.abs(this.impactPitch) < 1e-4) this.impactPitch = 0;
+
+    this.heading += (this.angularVelocity + this.impactYawRate) * dt;
 
     // Recompute basis after heading step
     this.forwardVec.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
@@ -354,28 +401,6 @@ export class Speedboat {
     // Integrate XZ position
     this.position.x += this.velocity.x * dt;
     this.position.z += this.velocity.z * dt;
-
-    // Soft collision deflection against islands
-    for (let i = 0; i < colliders.length; i++) {
-      const c = colliders[i];
-      const dx = this.position.x - c.x;
-      const dz = this.position.z - c.z;
-      const distSq = dx * dx + dz * dz;
-      const minDist = c.radius + 3.0;
-      if (distSq < minDist * minDist && distSq > 0.0001) {
-        const dist = Math.sqrt(distSq);
-        const nx = dx / dist;
-        const nz = dz / dist;
-        this.position.x = c.x + nx * minDist;
-        this.position.z = c.z + nz * minDist;
-        const vn = this.velocity.x * nx + this.velocity.z * nz;
-        if (vn < 0) {
-          this.velocity.x -= 1.45 * vn * nx;
-          this.velocity.z -= 1.45 * vn * nz;
-          this.velocity.multiplyScalar(0.75);
-        }
-      }
-    }
 
     // Soft inward pushback beyond the 450 m arena boundary
     const radialDist = Math.hypot(this.position.x, this.position.z);
@@ -439,6 +464,7 @@ export class Speedboat {
     const targetRoll = waveRoll * 0.65 + turnBank;
     this.roll += (targetRoll - this.roll) * Math.min(1, dt * 7.5);
 
+    this.syncToCollisionBody();
     this.syncTransform();
 
     // Spin propellers proportional to throttle & speed
@@ -453,23 +479,51 @@ export class Speedboat {
     glowMat.opacity += (targetOpacity - glowMat.opacity) * Math.min(1, dt * 14);
     this.boostGlow.scale.set(1, 1, this.isBoosting ? 1.0 + Math.sin(time * 42) * 0.18 : 0.4);
 
+    return this.refreshTelemetry();
+  }
+
+  public syncToCollisionBody(): void {
+    const b = this.collisionBody;
+    b.x = this.position.x;
+    b.z = this.position.z;
+    b.vx = this.velocity.x;
+    b.vz = this.velocity.z;
+    b.heading = this.heading;
+    b.impactYawRate = this.impactYawRate;
+    b.impactRoll = this.impactRoll;
+    b.impactPitch = this.impactPitch;
+  }
+
+  public applyCollisionBody(): void {
+    const b = this.collisionBody;
+    this.position.x = b.x;
+    this.position.z = b.z;
+    this.velocity.x = b.vx;
+    this.velocity.z = b.vz;
+    this.impactYawRate = b.impactYawRate;
+    this.impactRoll = b.impactRoll;
+    this.impactPitch = b.impactPitch;
+    this.syncTransform();
+  }
+
+  public refreshTelemetry(): BoatTelemetry {
     const speedMs = Math.hypot(this.velocity.x, this.velocity.z);
     const speedKnots = speedMs * 1.94384;
     if (speedKnots > this.topSpeedKnots) {
       this.topSpeedKnots = speedKnots;
     }
 
-    return {
-      speedMs,
-      speedKnots,
-      throttle: this.throttle,
-      boostEnergy: this.boostEnergy,
-      isBoosting: this.isBoosting,
-      isAirborne: this.isAirborne,
-      turnRate: this.angularVelocity,
-      heading: this.heading,
-      position: this.position,
-    };
+    const t = this.telemetry;
+    t.speedMs = speedMs;
+    t.speedKnots = speedKnots;
+    t.throttle = this.throttle;
+    t.boostEnergy = this.boostEnergy;
+    t.isBoosting = this.isBoosting;
+    t.isAirborne = this.isAirborne;
+    t.turnRate = this.angularVelocity;
+    t.heading = this.heading;
+    t.position = this.position;
+    return t;
   }
 
   public addBoostEnergy(amount: number): void {
@@ -480,8 +534,12 @@ export class Speedboat {
     return target.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
   }
 
-  private syncTransform(): void {
+  public syncTransform(): void {
     this.mesh.position.copy(this.position);
-    this.mesh.rotation.set(this.pitch, this.heading, this.roll);
+    this.mesh.rotation.set(
+      this.pitch + this.impactPitch,
+      this.heading,
+      this.roll + this.impactRoll
+    );
   }
 }

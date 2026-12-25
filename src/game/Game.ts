@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { Announcer } from './Announcer';
 import { SoundEngine } from './Audio';
+import {
+  createCollisionContact,
+  resolveBoatBoatCollision,
+  resolveBoatObstacleCollision,
+} from './Collision';
 import { RaceCourse } from './Course';
 import { WaterEffects } from './Effects';
 import { Environment } from './Environment';
@@ -13,6 +18,8 @@ import {
   CameraMode,
   Difficulty,
   GamePhase,
+  ObstacleCollider,
+  ObstacleKind,
   OffCourseWarning,
   RaceSnapshot,
 } from './types';
@@ -32,6 +39,8 @@ export class Game {
   private readonly hud: HUD;
   private readonly announcer: Announcer;
   private readonly courseOutline: THREE.Vector3[];
+  private readonly allObstacles: ObstacleCollider[];
+  private readonly collisionContact = createCollisionContact();
 
   private phase: GamePhase = 'menu';
   private pausedFromPhase: 'countdown' | 'racing' = 'racing';
@@ -61,8 +70,15 @@ export class Game {
   private isBoundaryWarningActive = false;
   private lastOffCourseWarning: OffCourseWarning = null;
 
+  // Collision feedback state (cleanly cleared on reset)
+  private impactShakeIntensity = 0;
+  private impactShakeTime = 0;
+  private playerSplashCooldown = 0;
+  private rivalSplashCooldown = 0;
+
   private readonly camCurrentPos = new THREE.Vector3();
   private readonly camCurrentLook = new THREE.Vector3();
+  private readonly camDesiredLook = new THREE.Vector3();
   private readonly tempVecA = new THREE.Vector3();
   private readonly tempVecB = new THREE.Vector3();
 
@@ -105,6 +121,7 @@ export class Game {
     this.effects = new WaterEffects(this.scene);
     this.course = new RaceCourse(this.scene);
     this.courseOutline = this.course.getCourseOutlinePoints();
+    this.allObstacles = [...this.environment.colliders, ...this.course.obstacleColliders];
     this.audio = new SoundEngine();
     this.announcer = new Announcer();
 
@@ -141,6 +158,11 @@ export class Game {
     this.waveJumpCooldown = 0;
     this.isBoundaryWarningActive = false;
     this.lastOffCourseWarning = null;
+    this.impactShakeIntensity = 0;
+    this.impactShakeTime = 0;
+    this.playerSplashCooldown = 0;
+    this.rivalSplashCooldown = 0;
+    this.audio.resetCooldowns();
 
     this.snapCameraBehindBoat();
   }
@@ -189,6 +211,8 @@ export class Game {
     this.wasAirborne = false;
     this.isBoundaryWarningActive = false;
     this.lastOffCourseWarning = null;
+    this.impactShakeIntensity = 0;
+    this.impactShakeTime = 0;
 
     this.snapCameraBehindBoat();
     this.announcer.announceStatus('Respawned at last gate', { bypassThrottle: true });
@@ -379,22 +403,182 @@ export class Game {
       .addScaledVector(fwd, -backDist);
     desiredPos.y = Math.max(this.water.getWaveHeight(desiredPos.x, desiredPos.z, this.elapsedTime) + 1.6, this.boat.position.y + height);
 
-    // Subtle high-speed water chop shake
-    const shakeAmp = Math.min(speedMs / 60, 1) * (isBoosting ? 0.14 : 0.05);
-    desiredPos.x += Math.sin(this.elapsedTime * 34) * shakeAmp;
-    desiredPos.y += Math.cos(this.elapsedTime * 41) * shakeAmp;
+    // Subtle high-speed water chop shake + bounded collision impact shake
+    const chopAmp = Math.min(speedMs / 60, 1) * (isBoosting ? 0.14 : 0.05);
+    const impactAmp = this.impactShakeIntensity * 0.62;
+    desiredPos.x +=
+      Math.sin(this.elapsedTime * 34) * chopAmp +
+      Math.sin(this.impactShakeTime * 54) * impactAmp;
+    desiredPos.y +=
+      Math.cos(this.elapsedTime * 41) * chopAmp +
+      Math.cos(this.impactShakeTime * 47) * impactAmp * 0.72;
 
-    const desiredLook = new THREE.Vector3()
+    this.camDesiredLook
       .copy(this.boat.position)
       .addScaledVector(fwd, lookAhead);
-    desiredLook.y = this.boat.position.y + 1.2;
+    this.camDesiredLook.y = this.boat.position.y + 1.2;
 
     const followLerp = 1 - Math.exp(-7.5 * dt);
     this.camCurrentPos.lerp(desiredPos, followLerp);
-    this.camCurrentLook.lerp(desiredLook, 1 - Math.exp(-10.5 * dt));
+    this.camCurrentLook.lerp(this.camDesiredLook, 1 - Math.exp(-10.5 * dt));
 
     this.camera.position.copy(this.camCurrentPos);
     this.camera.lookAt(this.camCurrentLook);
+  }
+
+  private resolveCollisions(dt: number, isRacing: boolean): void {
+    this.playerSplashCooldown = Math.max(0, this.playerSplashCooldown - dt);
+    this.rivalSplashCooldown = Math.max(0, this.rivalSplashCooldown - dt);
+
+    if (this.impactShakeIntensity > 0) {
+      this.impactShakeTime += dt;
+      this.impactShakeIntensity *= Math.exp(-7.5 * dt);
+      if (this.impactShakeIntensity < 0.005) {
+        this.impactShakeIntensity = 0;
+      }
+    }
+
+    const playerBody = this.boat.collisionBody;
+    const rivalCount = this.course.getRivalCount();
+    const obstacles = this.allObstacles;
+    const contact = this.collisionContact;
+
+    let maxPlayerImpactSpeed = 0;
+    let maxPlayerKind: 'boat' | ObstacleKind = 'island';
+    let playerContactX = 0;
+    let playerContactZ = 0;
+    let playerContactNx = 0;
+    let playerContactNz = 0;
+
+    let maxRivalImpactSpeed = 0;
+    let rivalContactX = 0;
+    let rivalContactZ = 0;
+    let rivalContactNx = 0;
+    let rivalContactNz = 0;
+
+    // 2 solver iterations resolve multi-contact corners (e.g. boat wedged between rival & buoy) cleanly
+    for (let iter = 0; iter < 2; iter++) {
+      // 1. Player vs static obstacles (islands, buoys, start/finish gantry pillars)
+      for (let i = 0; i < obstacles.length; i++) {
+        const obs = obstacles[i];
+        if (resolveBoatObstacleCollision(playerBody, obs, contact)) {
+          if (
+            iter === 0 &&
+            obs.kind === 'buoy' &&
+            obs.gateIndex !== undefined &&
+            obs.buoySide &&
+            contact.impactSpeed > 1.2
+          ) {
+            this.course.triggerBuoyImpact(obs.gateIndex, obs.buoySide, contact.impactSpeed / 18);
+          }
+          if (contact.impactSpeed > maxPlayerImpactSpeed) {
+            maxPlayerImpactSpeed = contact.impactSpeed;
+            maxPlayerKind = obs.kind;
+            playerContactX = contact.contactX;
+            playerContactZ = contact.contactZ;
+            playerContactNx = contact.nx;
+            playerContactNz = contact.nz;
+          }
+        }
+      }
+
+      // 2. AI rivals vs static obstacles
+      for (let r = 0; r < rivalCount; r++) {
+        const rivalBody = this.course.getRivalBody(r);
+        for (let i = 0; i < obstacles.length; i++) {
+          const obs = obstacles[i];
+          if (resolveBoatObstacleCollision(rivalBody, obs, contact)) {
+            if (
+              iter === 0 &&
+              obs.kind === 'buoy' &&
+              obs.gateIndex !== undefined &&
+              obs.buoySide &&
+              contact.impactSpeed > 1.2
+            ) {
+              this.course.triggerBuoyImpact(obs.gateIndex, obs.buoySide, contact.impactSpeed / 18);
+            }
+            if (contact.impactSpeed > maxRivalImpactSpeed) {
+              maxRivalImpactSpeed = contact.impactSpeed;
+              rivalContactX = contact.contactX;
+              rivalContactZ = contact.contactZ;
+              rivalContactNx = contact.nx;
+              rivalContactNz = contact.nz;
+            }
+          }
+        }
+      }
+
+      // 3. Player vs AI rivals
+      for (let r = 0; r < rivalCount; r++) {
+        const rivalBody = this.course.getRivalBody(r);
+        if (resolveBoatBoatCollision(playerBody, rivalBody, contact)) {
+          if (contact.impactSpeed > maxPlayerImpactSpeed) {
+            maxPlayerImpactSpeed = contact.impactSpeed;
+            maxPlayerKind = 'boat';
+            playerContactX = contact.contactX;
+            playerContactZ = contact.contactZ;
+            playerContactNx = contact.nx;
+            playerContactNz = contact.nz;
+          }
+        }
+      }
+
+      // 4. AI rival vs AI rival
+      for (let a = 0; a < rivalCount; a++) {
+        const bodyA = this.course.getRivalBody(a);
+        for (let b = a + 1; b < rivalCount; b++) {
+          const bodyB = this.course.getRivalBody(b);
+          if (resolveBoatBoatCollision(bodyA, bodyB, contact)) {
+            if (contact.impactSpeed > maxRivalImpactSpeed) {
+              maxRivalImpactSpeed = contact.impactSpeed;
+              rivalContactX = contact.contactX;
+              rivalContactZ = contact.contactZ;
+              rivalContactNx = contact.nx;
+              rivalContactNz = contact.nz;
+            }
+          }
+        }
+      }
+    }
+
+    // Apply resolved positions, velocities, and rotational kicks back to scene transforms
+    this.boat.applyCollisionBody();
+    this.course.syncRivalsAfterCollision(dt, this.elapsedTime, this.water, isRacing);
+
+    // Emit bounded impact feedback (water splash, camera shake, SFX)
+    if (maxPlayerImpactSpeed >= 2.0) {
+      const intensity = THREE.MathUtils.clamp((maxPlayerImpactSpeed - 1.5) / 24, 0.15, 1.0);
+      if (isRacing) {
+        this.impactShakeIntensity = Math.min(1.0, Math.max(this.impactShakeIntensity, intensity));
+        this.audio.playImpact(intensity, maxPlayerKind);
+      }
+      if (this.playerSplashCooldown <= 0) {
+        const waterY = this.water.getWaveHeight(playerContactX, playerContactZ, this.elapsedTime);
+        this.effects.emitImpactSplash(
+          playerContactX,
+          waterY,
+          playerContactZ,
+          intensity,
+          playerContactNx,
+          playerContactNz
+        );
+        this.playerSplashCooldown = 0.12;
+      }
+    }
+
+    if (maxRivalImpactSpeed >= 3.0 && this.rivalSplashCooldown <= 0) {
+      const intensity = THREE.MathUtils.clamp((maxRivalImpactSpeed - 2.0) / 24, 0.15, 0.85);
+      const waterY = this.water.getWaveHeight(rivalContactX, rivalContactZ, this.elapsedTime);
+      this.effects.emitImpactSplash(
+        rivalContactX,
+        waterY,
+        rivalContactZ,
+        intensity,
+        rivalContactNx,
+        rivalContactNz
+      );
+      this.rivalSplashCooldown = 0.18;
+    }
   }
 
   private loop = (nowMs: number): void => {
@@ -485,14 +669,17 @@ export class Game {
     const input = this.readInput();
     const controlsEnabled = this.phase === 'racing';
 
-    const telemetry = this.boat.update(
+    this.boat.update(
       dt,
       this.elapsedTime,
       input,
       this.water,
-      this.environment.colliders,
       controlsEnabled
     );
+    this.course.updateRivals(dt, this.elapsedTime, this.phase === 'racing');
+    this.resolveCollisions(dt, this.phase === 'racing');
+
+    const telemetry = this.boat.refreshTelemetry();
     this.lastTelemetry = telemetry;
 
     // Update ocean & environment centered on the boat
