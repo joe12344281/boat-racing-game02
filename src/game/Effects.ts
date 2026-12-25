@@ -3,7 +3,6 @@ import { BoatTelemetry } from './types';
 import { OceanWater } from './Water';
 
 interface SprayParticle {
-  active: boolean;
   x: number;
   y: number;
   z: number;
@@ -91,9 +90,12 @@ export class WaterEffects {
   private readonly positions: Float32Array;
   private readonly colors: Float32Array;
   private readonly sizes: Float32Array;
+  private readonly posAttr: THREE.BufferAttribute;
+  private readonly sizeAttr: THREE.BufferAttribute;
   private readonly sprayGeo: THREE.BufferGeometry;
   public readonly points: THREE.Points;
-  private cursor = 0;
+  private activeCount = 0;
+  private overwriteCursor = 0;
   private sprayAccumulator = 0;
 
   constructor(scene: THREE.Scene) {
@@ -137,9 +139,8 @@ export class WaterEffects {
 
     for (let i = 0; i < this.maxParticles; i++) {
       this.particles.push({
-        active: false,
         x: 0,
-        y: -100,
+        y: 0,
         z: 0,
         vx: 0,
         vy: 0,
@@ -149,17 +150,20 @@ export class WaterEffects {
         baseScale: 1,
         growRate: 1,
       });
-      this.positions[i * 3 + 1] = -100;
-      this.colors[i * 3] = 1;
-      this.colors[i * 3 + 1] = 1;
-      this.colors[i * 3 + 2] = 1;
-      this.sizes[i] = 0;
+      // Uniform spray tint initialized once so the color buffer never needs per-frame uploads
+      this.colors[i * 3] = 0.94;
+      this.colors[i * 3 + 1] = 0.98;
+      this.colors[i * 3 + 2] = 1.0;
     }
 
+    this.posAttr = new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage);
+    this.sizeAttr = new THREE.BufferAttribute(this.sizes, 1).setUsage(THREE.DynamicDrawUsage);
+
     this.sprayGeo = new THREE.BufferGeometry();
-    this.sprayGeo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
+    this.sprayGeo.setAttribute('position', this.posAttr);
     this.sprayGeo.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
-    this.sprayGeo.setAttribute('aSize', new THREE.BufferAttribute(this.sizes, 1));
+    this.sprayGeo.setAttribute('aSize', this.sizeAttr);
+    this.sprayGeo.setDrawRange(0, 0);
 
     const sprayMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -192,6 +196,7 @@ export class WaterEffects {
     this.points = new THREE.Points(this.sprayGeo, sprayMat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 3;
+    this.points.visible = false;
     scene.add(this.points);
   }
 
@@ -206,10 +211,15 @@ export class WaterEffects {
     baseScale: number,
     growRate: number
   ): void {
-    const p = this.particles[this.cursor];
-    this.cursor = (this.cursor + 1) % this.maxParticles;
+    let slot: number;
+    if (this.activeCount < this.maxParticles) {
+      slot = this.activeCount++;
+    } else {
+      slot = this.overwriteCursor;
+      this.overwriteCursor = (this.overwriteCursor + 1) % this.maxParticles;
+    }
 
-    p.active = true;
+    const p = this.particles[slot];
     p.x = x;
     p.y = y;
     p.z = z;
@@ -304,16 +314,20 @@ export class WaterEffects {
       }
     }
 
-    // 3. Update airborne spray particles
-    for (let i = 0; i < this.maxParticles; i++) {
-      const p = this.particles[i];
-      if (!p.active) continue;
+    // 3. Update airborne spray particles (compact live prefix [0, activeCount))
+    if (this.activeCount === 0) return;
 
+    let i = 0;
+    while (i < this.activeCount) {
+      const p = this.particles[i];
       p.age += dt;
       if (p.age >= p.maxAge) {
-        p.active = false;
-        this.positions[i * 3 + 1] = -100;
-        this.sizes[i] = 0;
+        this.activeCount--;
+        if (i < this.activeCount) {
+          const last = this.particles[this.activeCount];
+          this.particles[this.activeCount] = p;
+          this.particles[i] = last;
+        }
         continue;
       }
 
@@ -324,19 +338,26 @@ export class WaterEffects {
       p.y += p.vy * dt;
 
       const fade = 1.0 - lifeRatio;
-      this.positions[i * 3] = p.x;
-      this.positions[i * 3 + 1] = p.y;
-      this.positions[i * 3 + 2] = p.z;
-
-      this.colors[i * 3] = 0.94;
-      this.colors[i * 3 + 1] = 0.98;
-      this.colors[i * 3 + 2] = 1.0;
+      const i3 = i * 3;
+      this.positions[i3] = p.x;
+      this.positions[i3 + 1] = p.y;
+      this.positions[i3 + 2] = p.z;
       this.sizes[i] = Math.max(0, (p.baseScale + lifeRatio * p.growRate) * fade);
+      i++;
     }
 
-    (this.sprayGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (this.sprayGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
-    (this.sprayGeo.attributes.aSize as THREE.BufferAttribute).needsUpdate = true;
+    this.sprayGeo.setDrawRange(0, this.activeCount);
+    this.points.visible = this.activeCount > 0;
+
+    if (this.activeCount > 0) {
+      this.posAttr.clearUpdateRanges();
+      this.posAttr.addUpdateRange(0, this.activeCount * 3);
+      this.posAttr.needsUpdate = true;
+
+      this.sizeAttr.clearUpdateRanges();
+      this.sizeAttr.addUpdateRange(0, this.activeCount);
+      this.sizeAttr.needsUpdate = true;
+    }
   }
 
   private rebuildWakeGeometry(time: number, water: OceanWater): void {
@@ -389,15 +410,50 @@ export class WaterEffects {
     (this.wakeGeo.attributes.uv as THREE.BufferAttribute).needsUpdate = true;
   }
 
+  /**
+   * Emits a bounded water splash/spray burst at a collision contact point using the
+   * pre-allocated spray particle pool (zero per-call heap allocations).
+   */
+  public emitImpactSplash(
+    x: number,
+    y: number,
+    z: number,
+    intensity: number,
+    nx: number,
+    nz: number
+  ): void {
+    const clamped = THREE.MathUtils.clamp(intensity, 0.15, 1.0);
+    const count = Math.round(10 + clamped * 18);
+    const tx = -nz;
+    const tz = nx;
+
+    for (let i = 0; i < count; i++) {
+      const fan = (Math.random() - 0.5) * 2.0;
+      const outSpeed = (3.5 + Math.random() * 8.5) * (0.55 + clamped * 0.75);
+      const sideSpeed = fan * (2.5 + Math.random() * 5.0) * (0.5 + clamped * 0.7);
+      const upSpeed = (4.2 + Math.random() * 6.5) * (0.5 + clamped * 0.8);
+
+      this.spawnSpray(
+        x + (Math.random() - 0.5) * 1.1,
+        y + 0.2 + Math.random() * 0.45,
+        z + (Math.random() - 0.5) * 1.1,
+        nx * outSpeed + tx * sideSpeed,
+        upSpeed,
+        nz * outSpeed + tz * sideSpeed,
+        0.38 + Math.random() * 0.34,
+        0.75 + clamped * 0.65,
+        1.15 + clamped * 0.5
+      );
+    }
+  }
+
   public clear(): void {
     this.wakeSamples.length = 0;
     this.wakeGeo.setDrawRange(0, 0);
-    for (let i = 0; i < this.maxParticles; i++) {
-      this.particles[i].active = false;
-      this.positions[i * 3 + 1] = -100;
-      this.sizes[i] = 0;
-    }
-    (this.sprayGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (this.sprayGeo.attributes.aSize as THREE.BufferAttribute).needsUpdate = true;
+    this.activeCount = 0;
+    this.overwriteCursor = 0;
+    this.sprayAccumulator = 0;
+    this.sprayGeo.setDrawRange(0, 0);
+    this.points.visible = false;
   }
 }
